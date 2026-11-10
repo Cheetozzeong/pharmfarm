@@ -9708,13 +9708,20 @@ function AccountScreen({
         <div className="login-panel">
           <div className="app-login-hero">
             <BrandLockup className="app-login-logo" />
-            <span>
-              {stockAdjustOnly
-                ? "실제 재고 수량을 간편하게 맞춰보세요"
-                : "약품 재고를 스캔으로 간편하게"}
-            </span>
+            {stockAdjustOnly ? (
+              <span>실제 재고 수량을 간편하게 맞춰보세요</span>
+            ) : (
+              <div className="app-login-heading">
+                <h1 id="app-login-heading">약국 계정 로그인</h1>
+                <p>아이디와 비밀번호를 입력해 주세요.</p>
+              </div>
+            )}
           </div>
-          <form className="login-form" onSubmit={onSubmit}>
+          <form
+            className="login-form"
+            aria-labelledby={stockAdjustOnly ? undefined : "app-login-heading"}
+            onSubmit={onSubmit}
+          >
             <label>
               <span>약국 아이디</span>
               <input
@@ -14631,6 +14638,18 @@ function CmsApp({
         } ${cmsInitialLoading ? "is-loading-preview" : ""}`}
         aria-hidden={cmsInitialLoading || undefined}
       >
+        <CmsHeader
+          onLogout={hasStoredAuthTokens() ? logoutCms : undefined}
+          page={visiblePage}
+          navigate={navigate}
+          onRefresh={() => {
+            if (visiblePage === "prescription-changes") {
+              setChangeRefresh((value) => value + 1);
+            } else {
+              void refreshCms();
+            }
+          }}
+        />
         <CmsSidebar
           account={authAccount}
           canAccessMasterData={canAccessMasterData}
@@ -14640,15 +14659,9 @@ function CmsApp({
           onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
         />
         <main className="cms-main">
-          <CmsHeader
-            onLogout={hasStoredAuthTokens() ? logoutCms : undefined}
-            page={visiblePage}
-            navigate={navigate}
-            onRefresh={() => {
-              if (visiblePage === "prescription-changes") setChangeRefresh((value) => value + 1);
-              else void refreshCms();
-            }}
-          />
+          {visiblePage !== "dashboard" && (
+            <CmsPageHeading page={visiblePage} navigate={navigate} />
+          )}
           <>
             {visiblePage === "dashboard" && (
               <CmsDashboard
@@ -17529,6 +17542,78 @@ function getCmsAccountDisplay(account?: AuthAccount | null) {
   };
 }
 
+type CmsMenuItem = [
+  page: CmsPage,
+  label: string,
+  href: string,
+  icon: string,
+  access?: "master" | "purchase",
+];
+
+const cmsMenuGroups: Array<[label: string, items: CmsMenuItem[]]> = [
+  ["홈", [["dashboard", "대시보드", "/cms", homeIcon]]],
+  [
+    "재고·입고",
+    [
+      ["inventory", "재고 현황", "/cms/inventory", barGraphIcon],
+      ["receipts", "입고 이력", "/cms/inventory/receipts", fileTextIcon],
+      ["return-reviews", "반품 확인", "/cms/inventory/returns", briefcaseIcon],
+      [
+        "inventory-decreases",
+        "차감 이력",
+        "/cms/inventory/decreases",
+        barGraphIcon,
+        "master",
+      ],
+      [
+        "inventory-snapshot-diff",
+        "스냅샷 비교",
+        "/cms/inventory/snapshot-diff",
+        barGraphIcon,
+        "master",
+      ],
+      [
+        "receipt-wholesaler-audits",
+        "도매처 변경 로그",
+        "/cms/receipt-wholesaler-audits",
+        fileTextIcon,
+        "master",
+      ],
+    ],
+  ],
+  [
+    "처방·구매",
+    [
+      ["prescriptions", "처방전", "/cms/prescriptions", fileTextIcon],
+      [
+        "inventory-shortages",
+        "초과 처방",
+        "/cms/inventory/shortages",
+        warningTriangleIcon,
+      ],
+      ["purchase", "구매 내역", "/cms/purchase", pieGraphIcon, "purchase"],
+    ],
+  ],
+  [
+    "서비스 관리",
+    [
+      ["master", "기준 데이터", "/cms/master", viewGridIcon, "master"],
+      ["import", "기준 데이터 등록", "/cms/import", viewListIcon, "master"],
+      ["wholesaler", "도매처", "/cms/wholesaler", briefcaseIcon, "master"],
+      ["accounts", "계정 관리", "/cms/accounts", fileTextIcon, "master"],
+      ["signup", "계정 생성", "/cms/signup", fileTextIcon, "master"],
+      [
+        "agent-control",
+        "에이전트 제어",
+        "/cms/agent-control",
+        briefcaseIcon,
+        "master",
+      ],
+      ["inquiries", "도입 문의", "/cms/inquiries", fileTextIcon, "master"],
+    ],
+  ],
+];
+
 function CmsSidebar({
   account,
   canAccessMasterData,
@@ -17573,74 +17658,6 @@ function CmsSidebar({
     };
   }, [menuOpen]);
   const canAccessPurchase = canAccessPurchaseCms(account);
-  const items: Array<[string, string, string, string]> = [
-    ["dashboard", "대시보드", "/cms", homeIcon],
-    ...(canAccessMasterData
-      ? ([["inquiries", "도입 문의", "/cms/inquiries", fileTextIcon]] as Array<
-          [CmsPage, string, string, string]
-        >)
-      : []),
-    ...(canAccessMasterData
-      ? ([
-          ["master", "기준 데이터", "/cms/master", viewGridIcon],
-          ["import", "Import", "/cms/import", viewListIcon],
-          ["wholesaler", "도매처", "/cms/wholesaler", briefcaseIcon],
-        ] as Array<[CmsPage, string, string, string]>)
-      : []),
-    ...(canAccessMasterData
-      ? ([
-          ["signup", "계정 생성", "/cms/signup", fileTextIcon],
-          ["accounts", "계정 관리", "/cms/accounts", fileTextIcon],
-          [
-            "agent-control",
-            "에이전트 제어",
-            "/cms/agent-control",
-            briefcaseIcon,
-          ],
-        ] as Array<[CmsPage, string, string, string]>)
-      : []),
-    ["inventory", "재고", "/cms/inventory", barGraphIcon],
-    ...(canAccessMasterData
-      ? ([
-          [
-            "inventory-decreases",
-            "차감 이력",
-            "/cms/inventory/decreases",
-            barGraphIcon,
-          ],
-          [
-            "inventory-snapshot-diff",
-            "스냅샷 비교",
-            "/cms/inventory/snapshot-diff",
-            barGraphIcon,
-          ],
-        ] as Array<[CmsPage, string, string, string]>)
-      : []),
-    [
-      "inventory-shortages",
-      "초과 처방",
-      "/cms/inventory/shortages",
-      warningTriangleIcon,
-    ],
-    ["receipts", "입고 이력", "/cms/inventory/receipts", fileTextIcon],
-    ...(canAccessMasterData
-      ? ([
-          [
-            "receipt-wholesaler-audits",
-            "도매처 변경 로그",
-            "/cms/receipt-wholesaler-audits",
-            fileTextIcon,
-          ],
-        ] as Array<[CmsPage, string, string, string]>)
-      : []),
-    ["return-reviews", "반품 확인", "/cms/inventory/returns", briefcaseIcon],
-    ["prescriptions", "처방전", "/cms/prescriptions", fileTextIcon],
-    ...(canAccessPurchase
-      ? ([["purchase", "구매 내역", "/cms/purchase", pieGraphIcon]] as Array<
-          [CmsPage, string, string, string]
-        >)
-      : []),
-  ];
   const accountDisplay = getCmsAccountDisplay(account);
   const activePage = page === "prescription-changes" ? "prescriptions" : page;
 
@@ -17650,10 +17667,12 @@ function CmsSidebar({
       ref={menuRef}
     >
       <div className="cms-brand">
-        <BrandMark className="cms-brand-logo" />
-        <div>
-          <strong>팜팜</strong>
-          <em>관리자 페이지</em>
+        <div className="cms-account">
+          <span>{accountDisplay.initial}</span>
+          <div>
+            <strong>{accountDisplay.name}</strong>
+            <em>{accountDisplay.detail}</em>
+          </div>
         </div>
         <button
           ref={menuButtonRef}
@@ -17690,31 +17709,54 @@ function CmsSidebar({
         aria-label="관리자 메뉴"
         hidden={compact && !menuOpen}
       >
-        {items.map(([key, label, href, icon]) => (
-          <button
-            key={key}
-            className={activePage === key ? "is-active" : ""}
-            type="button"
-            title={label}
-            aria-current={activePage === key ? "page" : undefined}
-            onClick={() => {
-              setMenuOpen(false);
-              navigate(href);
-              if (compact) menuButtonRef.current?.focus();
-            }}
-          >
-            <img className="cms-nav-icon" src={icon} alt="" aria-hidden />
-            <span className="cms-nav-label">{label}</span>
-          </button>
-        ))}
+        {cmsMenuGroups.map(([group, items]) => {
+          const visibleItems = items.filter(([, , , , access]) => {
+            if (access === "master") return canAccessMasterData;
+            if (access === "purchase") return canAccessPurchase;
+            return true;
+          });
+
+          if (!visibleItems.length) return null;
+
+          return (
+            <div
+              className="cms-menu-section"
+              role="group"
+              aria-label={group}
+              key={group}
+            >
+              {group !== "홈" && (
+                <span className="cms-menu-label">{group}</span>
+              )}
+              <div className="cms-menu-items">
+                {visibleItems.map(([key, label, href, icon]) => (
+                  <button
+                    key={key}
+                    className={activePage === key ? "is-active" : ""}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    aria-current={activePage === key ? "page" : undefined}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      navigate(href);
+                      if (compact) menuButtonRef.current?.focus();
+                    }}
+                  >
+                    <img
+                      className="cms-nav-icon"
+                      src={icon}
+                      alt=""
+                      aria-hidden
+                    />
+                    <span className="cms-nav-label">{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
       </nav>
-      <div className="cms-account">
-        <span>{accountDisplay.initial}</span>
-        <div>
-          <strong>{accountDisplay.name}</strong>
-          <em>{accountDisplay.detail}</em>
-        </div>
-      </div>
     </aside>
   );
 }
@@ -17730,55 +17772,20 @@ function CmsHeader({
   navigate: (path: string) => void;
   onRefresh: () => void;
 }) {
-  const titles: Record<CmsPage, string> = {
-    dashboard: "대시보드",
-    inquiries: "도입 문의",
-    master: "기준 데이터",
-    import: "기준 데이터 Import",
-    signup: "계정 생성",
-    accounts: "계정 관리",
-    inventory: "재고",
-    "inventory-decreases": "차감 이력",
-    "inventory-snapshot-diff": "스냅샷 비교",
-    "inventory-shortages": "초과 처방",
-    receipts: "입고 이력",
-    "receipt-wholesaler-audits": "도매처 변경 로그",
-    "agent-control": "에이전트 제어",
-    "return-reviews": "반품 확인",
-    wholesaler: "도매처 관리",
-    prescriptions: "처방전",
-    "prescription-changes": "변동 처방 내역관리",
-    purchase: "구매 내역",
-  };
-  const subtitles: Record<CmsPage, string> = {
-    dashboard: "오늘 필요한 업무를 한눈에 확인하세요.",
-    inquiries: "광고 랜딩에서 접수된 도입 상담을 확인하고 관리합니다.",
-    master: "약품 기준 데이터를 확인하고 정리합니다.",
-    import: "기준 데이터 파일을 등록합니다.",
-    signup: "root 계정으로 신규 약국과 기본 계정을 생성합니다.",
-    accounts: "root 계정으로 약국 계정 정보와 비밀번호를 관리합니다.",
-    inventory: "보유 재고와 수량을 관리합니다.",
-    "inventory-decreases": "약국별 처방/반품 차감 이력을 통합 확인합니다.",
-    "inventory-snapshot-diff":
-      "에이전트 스냅샷과 현재 재고 수량 차이를 확인합니다.",
-    "inventory-shortages": "초과 처방과 부족 수량을 확인합니다.",
-    receipts: "QR 입고와 간편입고 이력, 반품 가능 수량을 확인합니다.",
-    "receipt-wholesaler-audits":
-      "입고·약국·변경 계정 ID로 도매처 변경 감사 로그를 조회합니다.",
-    "agent-control":
-      "약국 PC 연결 상태를 확인하고 데이터 동기화 명령을 실행합니다.",
-    "return-reviews": "앱에서 확정되지 않은 반품을 확인하고 처리합니다.",
-    wholesaler: "약국별 도매처 정보를 관리합니다.",
-    prescriptions: "처방전 차감 결과와 수동 처리 항목을 확인합니다.",
-    "prescription-changes": "이팜 수정 반영과 확인이 필요한 처방을 관리합니다.",
-    purchase: "구매 내역과 주문 기록을 확인합니다.",
-  };
   return (
     <header className="cms-header">
-      <div>
-        <strong>{titles[page]}</strong>
-        <span>{subtitles[page]}</span>
-      </div>
+      <a
+        className="cms-workspace-logo"
+        href="/cms"
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+            return;
+          event.preventDefault();
+          navigate("/cms");
+        }}
+      >
+        <BrandLockup secondary="관리자" />
+      </a>
       <div className="cms-header-actions">
         {page === "prescriptions" && (
           <button
@@ -17839,6 +17846,82 @@ function CmsHeader({
           </button>
         )}
       </div>
+    </header>
+  );
+}
+
+function CmsPageHeading({
+  page,
+  navigate,
+}: {
+  page: CmsPage;
+  navigate: (path: string) => void;
+}) {
+  const titles: Record<CmsPage, string> = {
+    dashboard: "대시보드",
+    inquiries: "도입 문의",
+    master: "기준 데이터",
+    import: "기준 데이터 등록",
+    signup: "계정 생성",
+    accounts: "계정 관리",
+    inventory: "재고 현황",
+    "inventory-decreases": "차감 이력",
+    "inventory-snapshot-diff": "스냅샷 비교",
+    "inventory-shortages": "초과 처방",
+    receipts: "입고 이력",
+    "receipt-wholesaler-audits": "도매처 변경 로그",
+    "agent-control": "에이전트 제어",
+    "return-reviews": "반품 확인",
+    wholesaler: "도매처 관리",
+    prescriptions: "처방전",
+    "prescription-changes": "변동 처방 내역관리",
+    purchase: "구매 내역",
+  };
+  const subtitles: Record<CmsPage, string> = {
+    dashboard: "오늘 필요한 업무를 한눈에 확인하세요.",
+    inquiries: "광고 랜딩에서 접수된 도입 상담을 확인하고 관리합니다.",
+    master: "약품 기준 데이터를 확인하고 정리합니다.",
+    import: "기준 데이터 파일을 등록합니다.",
+    signup: "root 계정으로 신규 약국과 기본 계정을 생성합니다.",
+    accounts: "root 계정으로 약국 계정 정보와 비밀번호를 관리합니다.",
+    inventory: "약품을 검색하고 보유 수량과 가격을 확인합니다.",
+    "inventory-decreases": "약국별 처방/반품 차감 이력을 통합 확인합니다.",
+    "inventory-snapshot-diff":
+      "에이전트 스냅샷과 현재 재고 수량 차이를 확인합니다.",
+    "inventory-shortages": "초과 처방과 부족 수량을 확인합니다.",
+    receipts: "QR 입고와 간편입고 이력, 반품 가능 수량을 확인합니다.",
+    "receipt-wholesaler-audits":
+      "입고·약국·변경 계정 ID로 도매처 변경 감사 로그를 조회합니다.",
+    "agent-control":
+      "약국 PC 연결 상태를 확인하고 데이터 동기화 명령을 실행합니다.",
+    "return-reviews": "앱에서 확정되지 않은 반품을 확인하고 처리합니다.",
+    wholesaler: "약국별 도매처 정보를 관리합니다.",
+    prescriptions: "처방전 차감 결과와 수동 처리 항목을 확인합니다.",
+    "prescription-changes": "이팜 수정 반영과 확인이 필요한 처방을 관리합니다.",
+    purchase: "구매 내역과 주문 기록을 확인합니다.",
+  };
+  const menuPage = page === "prescription-changes" ? "prescriptions" : page;
+  const group = cmsMenuGroups.find(([, items]) =>
+    items.some(([key]) => key === menuPage),
+  )?.[0];
+
+  return (
+    <header className="cms-page-heading">
+      <nav className="cms-page-path" aria-label="페이지 경로">
+        <button type="button" onClick={() => navigate("/cms")}>
+          홈
+        </button>
+        <ChevronRight size={14} aria-hidden="true" />
+        {group && (
+          <>
+            <span>{group}</span>
+            <ChevronRight size={14} aria-hidden="true" />
+          </>
+        )}
+        <span aria-current="page">{titles[page]}</span>
+      </nav>
+      <h1>{titles[page]}</h1>
+      <p>{subtitles[page]}</p>
     </header>
   );
 }
@@ -18763,66 +18846,96 @@ function CmsDashboard({
 
   return (
     <section className="cms-content cms-dashboard-page">
-      <PrescriptionChangeAlert request={apiFetch} navigate={navigate} />
-      <header className="cms-dashboard-intro">
-        <div className="cms-dashboard-intro-copy">
-          <span>오늘의 운영 현황</span>
-          <h2>
-            {pharmacyGreetingName} {greetingRole}, 확인할 업무를 정리했습니다.
-          </h2>
-          <p>
-            처방 이슈와 재고 변동을 우선순위에 따라 확인하고 바로 처리하세요.
-          </p>
+      <div className="cms-dashboard-overview">
+        <header className="cms-dashboard-intro">
+          <div className="cms-dashboard-intro-copy">
+            <h1>{pharmacyGreetingName} {greetingRole}, 안녕하세요.</h1>
+            <p>오늘의 재고와 확인할 업무를 한눈에 볼 수 있어요.</p>
+            <div
+              className={`cms-dashboard-freshness ${
+                taskCountsRefreshing ? "is-refreshing" : ""
+              }`}
+              aria-live="polite"
+            >
+              <RefreshCw size={13} strokeWidth={2.4} aria-hidden="true" />
+              <span>
+                {taskCountsRefreshing
+                  ? "처방 업무 수 갱신 중"
+                  : taskCountsUpdatedAt
+                    ? `처방 업무 ${taskCountsUpdatedAt} 갱신`
+                    : "처방 업무 최신 상태"}
+              </span>
+            </div>
+          </div>
+          <details className="cms-dashboard-period">
+            <summary>
+              <CalendarDays size={18} strokeWidth={2.1} aria-hidden="true" />
+              <span>{dashboardReferenceDate} 기준</span>
+              <ChevronDown size={16} strokeWidth={2.2} aria-hidden="true" />
+            </summary>
+            <div className="cms-dashboard-period-popover">
+              <strong>데이터 집계 기준</strong>
+              <dl>
+                <div>
+                  <dt>처방 업무</dt>
+                  <dd>{dashboardReferenceMonth}</dd>
+                </div>
+                <div>
+                  <dt>재고 흐름</dt>
+                  <dd>오늘 00:00~현재</dd>
+                </div>
+                <div>
+                  <dt>재고 현황</dt>
+                  <dd>조회 시점 현재</dd>
+                </div>
+                <div>
+                  <dt>만료 예정</dt>
+                  <dd>오늘~90일 이내</dd>
+                </div>
+                <div>
+                  <dt>최근 내역</dt>
+                  <dd>입고 최신 5건 · 활동 최대 12건</dd>
+                </div>
+              </dl>
+            </div>
+          </details>
+        </header>
+        <section
+          className="cms-dashboard-stock-summary"
+          aria-labelledby="stock-summary-title"
+        >
+          <header>
+            <div>
+              <h2 id="stock-summary-title">재고 현황</h2>
+            </div>
+            <button type="button" onClick={() => navigate("/cms/inventory")}>
+              재고 전체 보기
+              <ArrowRight size={17} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+          </header>
           <div
-            className={`cms-dashboard-freshness ${
-              taskCountsRefreshing ? "is-refreshing" : ""
+            className={`cms-dashboard-stock-metrics ${
+              canViewAmounts ? "" : "is-amount-hidden"
             }`}
-            aria-live="polite"
           >
-            <RefreshCw size={13} strokeWidth={2.4} aria-hidden="true" />
-            <span>
-              {taskCountsRefreshing
-                ? "처방 업무 수 갱신 중"
-                : taskCountsUpdatedAt
-                  ? `처방 업무 ${taskCountsUpdatedAt} 갱신`
-                  : "처방 업무 최신 상태"}
-            </span>
+            {stockSummaryItems.map((item) => (
+              <div
+                className={`cms-dashboard-stock-metric ${item.tone ?? ""}`}
+                key={item.label}
+              >
+                <span>{item.label}</span>
+                <strong>
+                  {item.value}
+                  <em>{item.unit}</em>
+                </strong>
+                {item.detail && <small>{item.detail}</small>}
+              </div>
+            ))}
           </div>
-        </div>
-        <details className="cms-dashboard-period">
-          <summary>
-            <CalendarDays size={18} strokeWidth={2.1} aria-hidden="true" />
-            <span>{dashboardReferenceDate} 기준</span>
-            <ChevronDown size={16} strokeWidth={2.2} aria-hidden="true" />
-          </summary>
-          <div className="cms-dashboard-period-popover">
-            <strong>데이터 집계 기준</strong>
-            <dl>
-              <div>
-                <dt>처방 업무</dt>
-                <dd>{dashboardReferenceMonth}</dd>
-              </div>
-              <div>
-                <dt>재고 흐름</dt>
-                <dd>오늘 00:00~현재</dd>
-              </div>
-              <div>
-                <dt>재고 현황</dt>
-                <dd>조회 시점 현재</dd>
-              </div>
-              <div>
-                <dt>만료 예정</dt>
-                <dd>오늘~90일 이내</dd>
-              </div>
-              <div>
-                <dt>최근 내역</dt>
-                <dd>입고 최신 5건 · 활동 최대 12건</dd>
-              </div>
-            </dl>
-          </div>
-        </details>
-      </header>
-      {/* 
+        </section>
+      </div>
+      <PrescriptionChangeAlert request={apiFetch} navigate={navigate} />
+      {/*
       <section
         className={`cms-dashboard-priority ${
           prescriptionWorkTotal > 0 ? "is-alert" : "is-clear"
@@ -18892,85 +19005,53 @@ function CmsDashboard({
         </div>
       </section> */}
 
-      <section
-        className="cms-dashboard-stock-summary"
-        aria-labelledby="stock-summary-title"
-      >
-        <header>
+      <div className="cms-dashboard-inventory-tasks">
+        <div className="cms-dashboard-inventory-task-heading">
           <div>
-            <span>현재 재고</span>
-            <h3 id="stock-summary-title">재고 핵심 지표</h3>
+            <span>바로 처리할 업무</span>
+            <strong>
+              {inventoryTaskTotal > 0
+                ? `${inventoryTaskTotal}건의 재고 업무가 남아 있습니다.`
+                : "현재 처리할 재고 업무가 없습니다."}
+            </strong>
           </div>
-          <button type="button" onClick={() => navigate("/cms/inventory")}>
-            재고 전체 보기
-            <ArrowRight size={17} strokeWidth={2.2} aria-hidden="true" />
-          </button>
-        </header>
-        <div
-          className={`cms-dashboard-stock-metrics ${
-            canViewAmounts ? "" : "is-amount-hidden"
-          }`}
-        >
-          {stockSummaryItems.map((item) => (
-            <div
-              className={`cms-dashboard-stock-metric ${item.tone ?? ""}`}
-              key={item.label}
+          <em>항목을 선택하면 처리 화면으로 이동합니다.</em>
+        </div>
+        <div className="cms-dashboard-inventory-task-grid">
+          {inventoryTaskItems.map((item) => (
+            <button
+              className={`cms-dashboard-inventory-task ${item.tone} ${
+                item.count > 0 ? "is-active" : "is-clear"
+              }`}
+              key={item.title}
+              type="button"
+              onClick={() => navigate(item.href)}
             >
-              <span>{item.label}</span>
-              <strong>
-                {item.value}
-                <em>{item.unit}</em>
-              </strong>
-              {item.detail && <small>{item.detail}</small>}
-            </div>
+              <span className="cms-dashboard-inventory-task-state">
+                {item.count > 0 ? (
+                  <AlertTriangle size={17} strokeWidth={2.3} />
+                ) : (
+                  <CircleCheck size={17} strokeWidth={2.3} />
+                )}
+              </span>
+              <span className="cms-dashboard-inventory-task-copy">
+                <strong>{item.title}</strong>
+                <em>{item.description}</em>
+              </span>
+              <span className="cms-dashboard-inventory-task-count">
+                <b>{item.count}</b>
+                <em>건</em>
+              </span>
+              <span className="cms-dashboard-inventory-task-action">
+                {item.action}
+                <ArrowRight size={15} strokeWidth={2.4} aria-hidden="true" />
+              </span>
+            </button>
           ))}
         </div>
-        <div className="cms-dashboard-inventory-tasks">
-          <div className="cms-dashboard-inventory-task-heading">
-            <div>
-              <span>바로 처리할 업무</span>
-              <strong>
-                {inventoryTaskTotal > 0
-                  ? `${inventoryTaskTotal}건의 재고 업무가 남아 있습니다.`
-                  : "현재 처리할 재고 업무가 없습니다."}
-              </strong>
-            </div>
-            <em>항목을 선택하면 처리 화면으로 이동합니다.</em>
-          </div>
-          <div className="cms-dashboard-inventory-task-grid">
-            {inventoryTaskItems.map((item) => (
-              <button
-                className={`cms-dashboard-inventory-task ${item.tone} ${
-                  item.count > 0 ? "is-active" : "is-clear"
-                }`}
-                key={item.title}
-                type="button"
-                onClick={() => navigate(item.href)}
-              >
-                <span className="cms-dashboard-inventory-task-state">
-                  {item.count > 0 ? (
-                    <AlertTriangle size={17} strokeWidth={2.3} />
-                  ) : (
-                    <CircleCheck size={17} strokeWidth={2.3} />
-                  )}
-                </span>
-                <span className="cms-dashboard-inventory-task-copy">
-                  <strong>{item.title}</strong>
-                  <em>{item.description}</em>
-                </span>
-                <span className="cms-dashboard-inventory-task-count">
-                  <b>{item.count}</b>
-                  <em>건</em>
-                </span>
-                <span className="cms-dashboard-inventory-task-action">
-                  {item.action}
-                  <ArrowRight size={15} strokeWidth={2.4} aria-hidden="true" />
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
+      </div>
+
+
 
       <div className="cms-dashboard-grid">
         <CmsDashboardPanel
@@ -19769,104 +19850,110 @@ function CmsInventoryPage({
 
   return (
     <section className="cms-content cms-list-page cms-inventory-page">
-      <div className="cms-table-card">
-        <CmsKpiGrid columns={5}>
-          <CmsKpi label="보유 품목" value={`${stocks.length}`} unit="종" />
-          <CmsKpi
-            label="총 보유 수량"
-            value={currency(
-              stocks.reduce((sum, item) => sum + item.quantity, 0),
-            )}
-            unit="개"
-          />
-          <CmsKpi
-            label="예상 재고 금액"
-            detail={`전체 ${currency(displayedStockValue)}원`}
-            value={compactKoreanCurrency(displayedStockValue)}
-            unit="원"
-          />
-          <CmsKpi label="향정 품목" value={`${controlledCount}`} unit="종" />
-          <CmsKpi label="임의 재고" value={`${virtualCount}`} unit="종" />
-        </CmsKpiGrid>
-        <div className="cms-toolbar">
-          {/* <div className="cms-pills">
-            <span>
-              {searchStatus === "loading"
-                ? "검색 중"
-                : searchStatus === "short"
-                  ? "2글자 이상 입력"
-                  : searchStatus === "error"
-                    ? "오프라인 결과"
-                    : normalizedQuery
-                      ? "검색 결과"
-                      : "전체 재고"}
-            </span>
-          </div> */}
-          <div className="cms-inventory-search-controls">
-            <label className="cms-search">
-              <span className="search-icon" />
-              <input
-                placeholder="약품명 · 보험코드 검색"
-                value={query}
-                onChange={(event) => onQuery(event.target.value)}
-              />
-            </label>
-            <div className="cms-inventory-filter" role="tablist">
-              {(
-                [
-                  ["ALL", "전체"],
-                  ["CONTROLLED", "향정"],
-                  ["NON_CONTROLLED", "비향정"],
-                  ["VIRTUAL", "임의"],
-                  ["UNPRICED_VIRTUAL", "가격 미입력"],
-                ] as Array<[CmsStockControlledFilter, string]>
-              ).map(([value, label]) => (
-                <button
-                  className={controlledFilter === value ? "is-active" : ""}
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={controlledFilter === value}
-                  onClick={() => onControlledFilter(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+      <CmsKpiGrid className="cms-inventory-overview" columns={5} tabletColumns={3}>
+        <CmsKpi label="보유 품목" value={`${stocks.length}`} unit="종" />
+        <CmsKpi
+          label="총 보유 수량"
+          value={currency(
+            stocks.reduce((sum, item) => sum + item.quantity, 0),
+          )}
+          unit="개"
+        />
+        <CmsKpi
+          label="예상 재고 금액"
+          detail={`전체 ${currency(displayedStockValue)}원`}
+          value={compactKoreanCurrency(displayedStockValue)}
+          unit="원"
+        />
+        <CmsKpi label="향정 품목" value={`${controlledCount}`} unit="종" />
+        <CmsKpi label="임의 재고" value={`${virtualCount}`} unit="종" />
+      </CmsKpiGrid>
+      <div className="cms-toolbar">
+        {/* <div className="cms-pills">
+          <span>
+            {searchStatus === "loading"
+              ? "검색 중"
+              : searchStatus === "short"
+                ? "2글자 이상 입력"
+                : searchStatus === "error"
+                  ? "오프라인 결과"
+                  : normalizedQuery
+                    ? "검색 결과"
+                    : "전체 재고"}
+          </span>
+        </div> */}
+        <div className="cms-inventory-search-controls">
+          <label className="cms-search">
+            <span className="search-icon" />
+            <input
+              aria-label="재고 검색"
+              placeholder="약품명 · 보험코드 검색"
+              value={query}
+              onChange={(event) => onQuery(event.target.value)}
+            />
+          </label>
+          <div className="cms-inventory-filter" role="tablist">
+            {(
+              [
+                ["ALL", "전체"],
+                ["CONTROLLED", "향정"],
+                ["NON_CONTROLLED", "비향정"],
+                ["VIRTUAL", "임의"],
+                ["UNPRICED_VIRTUAL", "가격 미입력"],
+              ] as Array<[CmsStockControlledFilter, string]>
+            ).map(([value, label]) => (
+              <button
+                className={controlledFilter === value ? "is-active" : ""}
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={controlledFilter === value}
+                onClick={() => onControlledFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-          <div className="cms-toolbar-actions">
-            {/* {(debugToolsEnabled || canSyncSnapshot) && (
-              <button
-                className="cms-secondary cms-toolbar-action"
-                type="button"
-                onClick={() => setDebugLargeAmount((current) => !current)}
-              >
-                {debugLargeAmount ? "실제 금액" : "큰 금액 테스트"}
-              </button>
-            )} */}
-            {canSyncSnapshot && (
-              <button
-                className="cms-secondary cms-toolbar-action cms-inventory-sync-button"
-                type="button"
-                onClick={() => {
-                  setSyncResult(null);
-                  setSyncError("");
-                  setSyncPharmacyId(syncSnapshotDefaultPharmacyId);
-                  setSyncModalOpen(true);
-                }}
-              >
-                <RefreshCw size={14} strokeWidth={2.5} />
-                재고 재동기화
-              </button>
-            )}
+        </div>
+        <div className="cms-toolbar-actions">
+          {/* {(debugToolsEnabled || canSyncSnapshot) && (
             <button
-              className="cms-primary cms-toolbar-action cms-inventory-create-button"
+              className="cms-secondary cms-toolbar-action"
               type="button"
-              onClick={openCreateSheet}
+              onClick={() => setDebugLargeAmount((current) => !current)}
             >
-              약품 생성
+              {debugLargeAmount ? "실제 금액" : "큰 금액 테스트"}
             </button>
-          </div>
+          )} */}
+          {canSyncSnapshot && (
+            <button
+              className="cms-secondary cms-toolbar-action cms-inventory-sync-button"
+              type="button"
+              onClick={() => {
+                setSyncResult(null);
+                setSyncError("");
+                setSyncPharmacyId(syncSnapshotDefaultPharmacyId);
+                setSyncModalOpen(true);
+              }}
+            >
+              <RefreshCw size={14} strokeWidth={2.5} />
+              재고 재동기화
+            </button>
+          )}
+          <button
+            className="cms-primary cms-toolbar-action cms-inventory-create-button"
+            type="button"
+            onClick={openCreateSheet}
+          >
+            <Plus size={16} aria-hidden="true" />
+            약품 생성
+          </button>
+        </div>
+      </div>
+      <div className="cms-table-card">
+        <div className="cms-inventory-list-heading">
+          <h2>재고 목록</h2>
+          <span>총 {currency(stockPagination.totalItems)}건</span>
         </div>
         <div className="cms-table-scroll">
           <div className="cms-table inventory">
@@ -19982,8 +20069,16 @@ function CmsInventoryPage({
               </button>
             ))}
             {stocks.length === 0 && (
-              <p className="cms-empty table-empty">
-                재고 데이터를 불러오는 중입니다.
+              <p className="cms-empty table-empty" role="status">
+                {searchStatus === "loading"
+                  ? "재고를 불러오는 중입니다."
+                  : searchStatus === "error"
+                    ? "재고를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."
+                    : searchStatus === "short"
+                      ? "약품명이나 보험코드를 두 글자 이상 입력해 주세요."
+                      : query.trim() || controlledFilter !== "ALL"
+                        ? "조건에 맞는 재고가 없습니다."
+                        : "등록된 재고가 없습니다."}
               </p>
             )}
           </div>
