@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { agentConnection, agentTimestamp } from "./agentHealth";
 import { AgentDiagnosticsDialog } from "./AgentDiagnosticsDialog";
+import { CmsDailyFlowChart, CmsShortageStatusChart } from "./CmsDashboardVisuals";
+import { CmsRecordHero, CmsRecordMetrics, CmsRecordSection } from "./CmsDetailPrimitives";
+import type { CmsDailyFlowItem, CmsStatusItem } from "./CmsDashboardVisuals";
 import { BoxReceiptQuantity } from "./BoxReceiptQuantity";
 import {
   PrescriptionChangeAlert,
@@ -33,6 +36,8 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
+  Boxes,
+  BriefcaseBusiness,
   CalendarDays,
   Check,
   ChevronDown,
@@ -43,9 +48,12 @@ import {
   Clock3,
   Copy,
   ExternalLink,
+  FileText,
   Focus,
   HardDriveDownload,
   History,
+  House,
+  LayoutGrid,
   LogOut,
   Menu,
   Minus,
@@ -61,19 +69,13 @@ import {
   ShoppingCart,
   SwitchCamera,
   Trash2,
+  Upload,
+  UsersRound,
   WifiOff,
   X,
   Zap,
   ZapOff,
 } from "lucide-react";
-import barGraphIcon from "../icons/20px/bargraph.svg";
-import briefcaseIcon from "../icons/20px/briefcase.svg";
-import fileTextIcon from "../icons/20px/filetext.svg";
-import homeIcon from "../icons/20px/home.svg";
-import pieGraphIcon from "../icons/20px/pieGraph.svg";
-import warningTriangleIcon from "../icons/20px/warning-triangle-filled.svg";
-import viewGridIcon from "../icons/20px/view_grid-filled.svg";
-import viewListIcon from "../icons/20px/view_list-filled.svg";
 import pharmfarmMark from "./assets/brand/pharmfarm-mark.png";
 
 const APP_BUILD_TIME = __APP_BUILD_TIME__;
@@ -11963,7 +11965,7 @@ function CmsApp({
   const [masters, setMasters] = useState<CmsMaster[]>([]);
   const [masterPage, setMasterPage] = useState(1);
   const [masterPageInfo, setMasterPageInfo] = useState<CmsPageInfo>(() =>
-    emptyCmsPageInfo(CMS_PAGE_SIZES.master),
+    emptyCmsPageInfo(CMS_PAGE_SIZE),
   );
   const [stocks, setStocks] = useState<StockItem[]>([]);
   const [stockQuery, setStockQuery] = useState("");
@@ -12466,11 +12468,11 @@ function CmsApp({
     setMasterPage(1);
     setMasterPageInfo({
       page: 1,
-      pageSize: CMS_PAGE_SIZES.master,
+      pageSize: CMS_PAGE_SIZE,
       totalItems: demoCmsMasters.length,
       totalPages: Math.max(
         1,
-        Math.ceil(demoCmsMasters.length / CMS_PAGE_SIZES.master),
+        Math.ceil(demoCmsMasters.length / CMS_PAGE_SIZE),
       ),
     });
     setStocks((current) => (current.length > 0 ? current : initialStocks));
@@ -12530,7 +12532,7 @@ function CmsApp({
   }, []);
 
   const masterPagination = useMemo(() => {
-    const pageSize = masterPageInfo.pageSize || CMS_PAGE_SIZES.master;
+    const pageSize = masterPageInfo.pageSize || CMS_PAGE_SIZE;
     const totalItems = masterPageInfo.totalItems;
     const totalPages = Math.max(1, masterPageInfo.totalPages);
     const currentPage = Math.min(Math.max(1, masterPage), totalPages);
@@ -12656,7 +12658,7 @@ function CmsApp({
         } else if (targetPage === "master") {
           const masterParams = new URLSearchParams();
           masterParams.set("page", String(Math.max(0, masterPage - 1)));
-          masterParams.set("size", String(CMS_PAGE_SIZES.master));
+          masterParams.set("size", String(CMS_PAGE_SIZE));
           if (masterQuery.trim()) {
             masterParams.set("keyword", masterQuery.trim());
           }
@@ -12666,7 +12668,7 @@ function CmsApp({
           );
           const pageResponse = normalizeCmsPageResponse(
             response,
-            CMS_PAGE_SIZES.master,
+            CMS_PAGE_SIZE,
           );
           setMasters(pageResponse.items.map(normalizeCmsMaster));
           setMasterPageInfo(pageResponse.pageInfo);
@@ -14638,18 +14640,9 @@ function CmsApp({
         } ${cmsInitialLoading ? "is-loading-preview" : ""}`}
         aria-hidden={cmsInitialLoading || undefined}
       >
-        <CmsHeader
-          onLogout={hasStoredAuthTokens() ? logoutCms : undefined}
-          page={visiblePage}
-          navigate={navigate}
-          onRefresh={() => {
-            if (visiblePage === "prescription-changes") {
-              setChangeRefresh((value) => value + 1);
-            } else {
-              void refreshCms();
-            }
-          }}
-        />
+        <a className="cms-skip-link" href="#cms-main-content">
+          본문으로 이동
+        </a>
         <CmsSidebar
           account={authAccount}
           canAccessMasterData={canAccessMasterData}
@@ -14658,10 +14651,17 @@ function CmsApp({
           navigate={navigate}
           onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
         />
-        <main className="cms-main">
-          {visiblePage !== "dashboard" && (
-            <CmsPageHeading page={visiblePage} navigate={navigate} />
-          )}
+        <main className="cms-main" id="cms-main-content" tabIndex={-1}>
+          <CmsHeader
+            workspaceName={authAccount?.pharmacyName || getCmsAccountDisplay(authAccount).name}
+            onLogout={hasStoredAuthTokens() ? logoutCms : undefined}
+            page={visiblePage}
+            navigate={navigate}
+            onRefresh={() => {
+              if (visiblePage === "prescription-changes") setChangeRefresh((value) => value + 1);
+              else void refreshCms();
+            }}
+          />
           <>
             {visiblePage === "dashboard" && (
               <CmsDashboard
@@ -17542,78 +17542,6 @@ function getCmsAccountDisplay(account?: AuthAccount | null) {
   };
 }
 
-type CmsMenuItem = [
-  page: CmsPage,
-  label: string,
-  href: string,
-  icon: string,
-  access?: "master" | "purchase",
-];
-
-const cmsMenuGroups: Array<[label: string, items: CmsMenuItem[]]> = [
-  ["홈", [["dashboard", "대시보드", "/cms", homeIcon]]],
-  [
-    "재고·입고",
-    [
-      ["inventory", "재고 현황", "/cms/inventory", barGraphIcon],
-      ["receipts", "입고 이력", "/cms/inventory/receipts", fileTextIcon],
-      ["return-reviews", "반품 확인", "/cms/inventory/returns", briefcaseIcon],
-      [
-        "inventory-decreases",
-        "차감 이력",
-        "/cms/inventory/decreases",
-        barGraphIcon,
-        "master",
-      ],
-      [
-        "inventory-snapshot-diff",
-        "스냅샷 비교",
-        "/cms/inventory/snapshot-diff",
-        barGraphIcon,
-        "master",
-      ],
-      [
-        "receipt-wholesaler-audits",
-        "도매처 변경 로그",
-        "/cms/receipt-wholesaler-audits",
-        fileTextIcon,
-        "master",
-      ],
-    ],
-  ],
-  [
-    "처방·구매",
-    [
-      ["prescriptions", "처방전", "/cms/prescriptions", fileTextIcon],
-      [
-        "inventory-shortages",
-        "초과 처방",
-        "/cms/inventory/shortages",
-        warningTriangleIcon,
-      ],
-      ["purchase", "구매 내역", "/cms/purchase", pieGraphIcon, "purchase"],
-    ],
-  ],
-  [
-    "서비스 관리",
-    [
-      ["master", "기준 데이터", "/cms/master", viewGridIcon, "master"],
-      ["import", "기준 데이터 등록", "/cms/import", viewListIcon, "master"],
-      ["wholesaler", "도매처", "/cms/wholesaler", briefcaseIcon, "master"],
-      ["accounts", "계정 관리", "/cms/accounts", fileTextIcon, "master"],
-      ["signup", "계정 생성", "/cms/signup", fileTextIcon, "master"],
-      [
-        "agent-control",
-        "에이전트 제어",
-        "/cms/agent-control",
-        briefcaseIcon,
-        "master",
-      ],
-      ["inquiries", "도입 문의", "/cms/inquiries", fileTextIcon, "master"],
-    ],
-  ],
-];
-
 function CmsSidebar({
   account,
   canAccessMasterData,
@@ -17658,8 +17586,79 @@ function CmsSidebar({
     };
   }, [menuOpen]);
   const canAccessPurchase = canAccessPurchaseCms(account);
+  const items: Array<[CmsPage, string, string]> = [
+    ["dashboard", "대시보드", "/cms"],
+    ...(canAccessMasterData
+      ? ([["inquiries", "도입 문의", "/cms/inquiries"]] as Array<
+          [CmsPage, string, string]
+        >)
+      : []),
+    ...(canAccessMasterData
+      ? ([
+          ["master", "기준 데이터", "/cms/master"],
+          ["import", "Import", "/cms/import"],
+          ["wholesaler", "도매처", "/cms/wholesaler"],
+        ] as Array<[CmsPage, string, string]>)
+      : []),
+    ...(canAccessMasterData
+      ? ([
+          ["signup", "계정 생성", "/cms/signup"],
+          ["accounts", "계정 관리", "/cms/accounts"],
+          ["agent-control", "에이전트 제어", "/cms/agent-control"],
+        ] as Array<[CmsPage, string, string]>)
+      : []),
+    ["inventory", "재고", "/cms/inventory"],
+    ...(canAccessMasterData
+      ? ([
+          ["inventory-decreases", "차감 이력", "/cms/inventory/decreases"],
+          [
+            "inventory-snapshot-diff",
+            "스냅샷 비교",
+            "/cms/inventory/snapshot-diff",
+          ],
+        ] as Array<[CmsPage, string, string]>)
+      : []),
+    ["inventory-shortages", "초과 처방", "/cms/inventory/shortages"],
+    ["receipts", "입고 이력", "/cms/inventory/receipts"],
+    ...(canAccessMasterData
+      ? ([
+          [
+            "receipt-wholesaler-audits",
+            "도매처 변경 로그",
+            "/cms/receipt-wholesaler-audits",
+          ],
+        ] as Array<[CmsPage, string, string]>)
+      : []),
+    ["return-reviews", "반품 확인", "/cms/inventory/returns"],
+    ["prescriptions", "처방전", "/cms/prescriptions"],
+    ...(canAccessPurchase
+      ? ([["purchase", "구매 내역", "/cms/purchase"]] as Array<
+          [CmsPage, string, string]
+        >)
+      : []),
+  ];
   const accountDisplay = getCmsAccountDisplay(account);
   const activePage = page === "prescription-changes" ? "prescriptions" : page;
+  const sectionLabels: Record<string, string> = {
+    dashboard: "워크스페이스",
+    master: "기준 정보",
+    signup: "운영 관리",
+    inventory: "약국 업무",
+  };
+  const navIcons: Record<string, typeof ClipboardList> = {
+    dashboard: House,
+    inventory: Boxes,
+    "inventory-shortages": AlertTriangle,
+    receipts: PackageCheck,
+    "return-reviews": ClipboardList,
+    prescriptions: FileText,
+    master: LayoutGrid,
+    import: Upload,
+    wholesaler: BriefcaseBusiness,
+    signup: UsersRound,
+    accounts: UsersRound,
+    purchase: ShoppingCart,
+  };
 
   return (
     <aside
@@ -17667,12 +17666,10 @@ function CmsSidebar({
       ref={menuRef}
     >
       <div className="cms-brand">
-        <div className="cms-account">
-          <span>{accountDisplay.initial}</span>
-          <div>
-            <strong>{accountDisplay.name}</strong>
-            <em>{accountDisplay.detail}</em>
-          </div>
+        <BrandMark className="cms-brand-logo" />
+        <div>
+          <strong>팜팜</strong>
+          <em>관리자 페이지</em>
         </div>
         <button
           ref={menuButtonRef}
@@ -17709,83 +17706,115 @@ function CmsSidebar({
         aria-label="관리자 메뉴"
         hidden={compact && !menuOpen}
       >
-        {cmsMenuGroups.map(([group, items]) => {
-          const visibleItems = items.filter(([, , , , access]) => {
-            if (access === "master") return canAccessMasterData;
-            if (access === "purchase") return canAccessPurchase;
-            return true;
-          });
-
-          if (!visibleItems.length) return null;
-
+        {items.map(([key, label, href]) => {
+          const NavIcon = navIcons[key] ?? ClipboardList;
           return (
-            <div
-              className="cms-menu-section"
-              role="group"
-              aria-label={group}
-              key={group}
-            >
-              {group !== "홈" && (
-                <span className="cms-menu-label">{group}</span>
+            <div className="cms-nav-item" key={key}>
+              {sectionLabels[key] && (
+                <span className="cms-nav-section-label">
+                  {sectionLabels[key]}
+                </span>
               )}
-              <div className="cms-menu-items">
-                {visibleItems.map(([key, label, href, icon]) => (
-                  <button
-                    key={key}
-                    className={activePage === key ? "is-active" : ""}
-                    type="button"
-                    title={label}
-                    aria-label={label}
-                    aria-current={activePage === key ? "page" : undefined}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigate(href);
-                      if (compact) menuButtonRef.current?.focus();
-                    }}
-                  >
-                    <img
-                      className="cms-nav-icon"
-                      src={icon}
-                      alt=""
-                      aria-hidden
-                    />
-                    <span className="cms-nav-label">{label}</span>
-                  </button>
-                ))}
-              </div>
+              <button
+                className={activePage === key ? "is-active" : ""}
+                type="button"
+                title={label}
+                aria-current={activePage === key ? "page" : undefined}
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate(href);
+                  if (compact) menuButtonRef.current?.focus();
+                }}
+              >
+                <NavIcon
+                  className="cms-nav-line-icon"
+                  size={18}
+                  strokeWidth={1.7}
+                  aria-hidden="true"
+                />
+                <span className="cms-nav-label">{label}</span>
+              </button>
             </div>
           );
         })}
       </nav>
+      <div className="cms-account">
+        <span>{accountDisplay.initial}</span>
+        <div>
+          <strong>{accountDisplay.name}</strong>
+          <em>{accountDisplay.detail}</em>
+        </div>
+      </div>
     </aside>
   );
 }
 
 function CmsHeader({
+  workspaceName,
   onLogout,
   page,
   navigate,
   onRefresh,
 }: {
+  workspaceName: string;
   onLogout?: () => void;
   page: CmsPage;
   navigate: (path: string) => void;
   onRefresh: () => void;
 }) {
+  const titles: Record<CmsPage, string> = {
+    dashboard: "대시보드",
+    inquiries: "도입 문의",
+    master: "기준 데이터",
+    import: "기준 데이터 Import",
+    signup: "계정 생성",
+    accounts: "계정 관리",
+    inventory: "재고",
+    "inventory-decreases": "차감 이력",
+    "inventory-snapshot-diff": "스냅샷 비교",
+    "inventory-shortages": "초과 처방",
+    receipts: "입고 이력",
+    "receipt-wholesaler-audits": "도매처 변경 로그",
+    "agent-control": "에이전트 제어",
+    "return-reviews": "반품 확인",
+    wholesaler: "도매처 관리",
+    prescriptions: "처방전",
+    "prescription-changes": "변동 처방 내역관리",
+    purchase: "구매 내역",
+  };
+  const subtitles: Record<CmsPage, string> = {
+    dashboard: "오늘 필요한 업무를 한눈에 확인하세요.",
+    inquiries: "광고 랜딩에서 접수된 도입 상담을 확인하고 관리합니다.",
+    master: "약품 기준 데이터를 확인하고 정리합니다.",
+    import: "기준 데이터 파일을 등록합니다.",
+    signup: "root 계정으로 신규 약국과 기본 계정을 생성합니다.",
+    accounts: "root 계정으로 약국 계정 정보와 비밀번호를 관리합니다.",
+    inventory: "보유 재고와 수량을 관리합니다.",
+    "inventory-decreases": "약국별 처방/반품 차감 이력을 통합 확인합니다.",
+    "inventory-snapshot-diff":
+      "에이전트 스냅샷과 현재 재고 수량 차이를 확인합니다.",
+    "inventory-shortages": "초과 처방과 부족 수량을 확인합니다.",
+    receipts: "QR 입고와 간편입고 이력, 반품 가능 수량을 확인합니다.",
+    "receipt-wholesaler-audits":
+      "입고·약국·변경 계정 ID로 도매처 변경 감사 로그를 조회합니다.",
+    "agent-control":
+      "약국 PC 연결 상태를 확인하고 데이터 동기화 명령을 실행합니다.",
+    "return-reviews": "앱에서 확정되지 않은 반품을 확인하고 처리합니다.",
+    wholesaler: "약국별 도매처 정보를 관리합니다.",
+    prescriptions: "처방전 차감 결과와 수동 처리 항목을 확인합니다.",
+    "prescription-changes": "이팜 수정 반영과 확인이 필요한 처방을 관리합니다.",
+    purchase: "구매 내역과 주문 기록을 확인합니다.",
+  };
   return (
     <header className="cms-header">
-      <a
-        className="cms-workspace-logo"
-        href="/cms"
-        onClick={(event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-            return;
-          event.preventDefault();
-          navigate("/cms");
-        }}
-      >
-        <BrandLockup secondary="관리자" />
-      </a>
+      <div className="cms-header-copy">
+        <div className="cms-breadcrumb">
+          <span className="cms-breadcrumb-workspace">{workspaceName}</span>
+          <ChevronRight size={14} aria-hidden="true" />
+          <h1>{titles[page]}</h1>
+        </div>
+        <span>{subtitles[page]}</span>
+      </div>
       <div className="cms-header-actions">
         {page === "prescriptions" && (
           <button
@@ -17846,82 +17875,6 @@ function CmsHeader({
           </button>
         )}
       </div>
-    </header>
-  );
-}
-
-function CmsPageHeading({
-  page,
-  navigate,
-}: {
-  page: CmsPage;
-  navigate: (path: string) => void;
-}) {
-  const titles: Record<CmsPage, string> = {
-    dashboard: "대시보드",
-    inquiries: "도입 문의",
-    master: "기준 데이터",
-    import: "기준 데이터 등록",
-    signup: "계정 생성",
-    accounts: "계정 관리",
-    inventory: "재고 현황",
-    "inventory-decreases": "차감 이력",
-    "inventory-snapshot-diff": "스냅샷 비교",
-    "inventory-shortages": "초과 처방",
-    receipts: "입고 이력",
-    "receipt-wholesaler-audits": "도매처 변경 로그",
-    "agent-control": "에이전트 제어",
-    "return-reviews": "반품 확인",
-    wholesaler: "도매처 관리",
-    prescriptions: "처방전",
-    "prescription-changes": "변동 처방 내역관리",
-    purchase: "구매 내역",
-  };
-  const subtitles: Record<CmsPage, string> = {
-    dashboard: "오늘 필요한 업무를 한눈에 확인하세요.",
-    inquiries: "광고 랜딩에서 접수된 도입 상담을 확인하고 관리합니다.",
-    master: "약품 기준 데이터를 확인하고 정리합니다.",
-    import: "기준 데이터 파일을 등록합니다.",
-    signup: "root 계정으로 신규 약국과 기본 계정을 생성합니다.",
-    accounts: "root 계정으로 약국 계정 정보와 비밀번호를 관리합니다.",
-    inventory: "약품을 검색하고 보유 수량과 가격을 확인합니다.",
-    "inventory-decreases": "약국별 처방/반품 차감 이력을 통합 확인합니다.",
-    "inventory-snapshot-diff":
-      "에이전트 스냅샷과 현재 재고 수량 차이를 확인합니다.",
-    "inventory-shortages": "초과 처방과 부족 수량을 확인합니다.",
-    receipts: "QR 입고와 간편입고 이력, 반품 가능 수량을 확인합니다.",
-    "receipt-wholesaler-audits":
-      "입고·약국·변경 계정 ID로 도매처 변경 감사 로그를 조회합니다.",
-    "agent-control":
-      "약국 PC 연결 상태를 확인하고 데이터 동기화 명령을 실행합니다.",
-    "return-reviews": "앱에서 확정되지 않은 반품을 확인하고 처리합니다.",
-    wholesaler: "약국별 도매처 정보를 관리합니다.",
-    prescriptions: "처방전 차감 결과와 수동 처리 항목을 확인합니다.",
-    "prescription-changes": "이팜 수정 반영과 확인이 필요한 처방을 관리합니다.",
-    purchase: "구매 내역과 주문 기록을 확인합니다.",
-  };
-  const menuPage = page === "prescription-changes" ? "prescriptions" : page;
-  const group = cmsMenuGroups.find(([, items]) =>
-    items.some(([key]) => key === menuPage),
-  )?.[0];
-
-  return (
-    <header className="cms-page-heading">
-      <nav className="cms-page-path" aria-label="페이지 경로">
-        <button type="button" onClick={() => navigate("/cms")}>
-          홈
-        </button>
-        <ChevronRight size={14} aria-hidden="true" />
-        {group && (
-          <>
-            <span>{group}</span>
-            <ChevronRight size={14} aria-hidden="true" />
-          </>
-        )}
-        <span aria-current="page">{titles[page]}</span>
-      </nav>
-      <h1>{titles[page]}</h1>
-      <p>{subtitles[page]}</p>
     </header>
   );
 }
@@ -18143,7 +18096,7 @@ function CmsInquiryPage({
   const [adminMemo, setAdminMemo] = useState("");
   const pagination = usePagination(
     inquiries,
-    CMS_PAGE_SIZES.inquiries,
+    CMS_PAGE_SIZE,
     `${query}|${statusFilter}|${inquiries.length}`,
   );
 
@@ -18168,27 +18121,23 @@ function CmsInquiryPage({
   return (
     <section className="cms-content cms-list-page cms-inquiry-page">
       <div className="cms-table-card">
+        <CmsListHeading title="도입 문의" count={totalCount} />
+        <CmsSegmentFilter
+          label="문의 상태"
+          items={statusOptions.map((status) => ({
+            value: status,
+            label: status === "ALL" ? "전체" : cmsInquiryStatusText(status),
+            count: status === "ALL" ? totalCount : undefined,
+          }))}
+          value={statusFilter}
+          onChange={onStatusFilter}
+        />
         <div className="cms-toolbar cms-inquiry-toolbar">
-          <div className="cms-pills" role="tablist" aria-label="문의 상태 필터">
-            {statusOptions.map((status) => (
-              <button
-                key={status}
-                className={statusFilter === status ? "is-active" : ""}
-                type="button"
-                role="tab"
-                aria-selected={statusFilter === status}
-                onClick={() => onStatusFilter(status)}
-              >
-                {status === "ALL"
-                  ? `전체 ${totalCount}`
-                  : cmsInquiryStatusText(status)}
-              </button>
-            ))}
-          </div>
           <label className="cms-search">
             <span className="search-icon" />
             <input
               placeholder="약국명 · 담당자 · 연락처 검색"
+              aria-label="도입 문의 검색"
               value={query}
               onChange={(event) => onQuery(event.target.value)}
             />
@@ -18245,12 +18194,23 @@ function CmsInquiryPage({
 
       {sheetOpen && selectedInquiry && (
         <CmsSheet
+          footer={
+            <button
+              className="cms-primary"
+              type="submit"
+              form="cms-inquiry-edit-form"
+              disabled={submitting}
+            >
+              {submitting ? "저장 중" : "문의 처리 내용 저장"}
+            </button>
+          }
           title={selectedInquiry.pharmacyName}
           subtitle={`${selectedInquiry.contactName} · ${selectedInquiry.createdAt}`}
           onClose={() => setSheetOpen(false)}
         >
           <form
-            className="cms-sheet-body cms-inquiry-sheet"
+            id="cms-inquiry-edit-form"
+            className="cms-sheet-body cms-inquiry-sheet cms-record-form"
             onSubmit={(event) => {
               event.preventDefault();
               void onSave(selectedInquiry, draftStatus, adminMemo);
@@ -18266,69 +18226,73 @@ function CmsInquiryPage({
               <em>문의 #{selectedInquiry.id}</em>
             </div>
 
-            <div className="cms-inquiry-contact-actions">
-              <a href={`tel:${selectedInquiry.phone}`}>
-                <Phone size={16} aria-hidden="true" />
-                {selectedInquiry.phone}
-              </a>
-              {selectedInquiry.email && (
-                <a href={`mailto:${selectedInquiry.email}`}>
-                  {selectedInquiry.email}
+            <CmsRecordSection title="연락처·약국 정보">
+              <div className="cms-inquiry-contact-actions">
+                <a href={`tel:${selectedInquiry.phone}`}>
+                  <Phone size={16} aria-hidden="true" />
+                  {selectedInquiry.phone}
                 </a>
-              )}
-            </div>
-
-            <div className="cms-field-grid">
-              <CmsField label="담당자" value={selectedInquiry.contactName} />
-              <CmsField
-                label="지역"
-                value={selectedInquiry.region || "미입력"}
-              />
-              <CmsField
-                label="약국 프로그램"
-                value={selectedInquiry.pharmacySystem || "미입력"}
-              />
-              <CmsField
-                label="월 평균 반품"
-                value={cmsInquiryReturnVolumeText(
-                  selectedInquiry.monthlyReturnVolume,
+                {selectedInquiry.email && (
+                  <a href={`mailto:${selectedInquiry.email}`}>
+                    {selectedInquiry.email}
+                  </a>
                 )}
-              />
-            </div>
+              </div>
 
-            <div className="cms-inquiry-message">
-              <span>문의 내용</span>
-              <p>{selectedInquiry.message || "별도 문의 내용이 없습니다."}</p>
-            </div>
-
-            <label className="cms-input">
-              <span>진행 상태</span>
-              <select
-                value={draftStatus}
-                onChange={(event) =>
-                  setDraftStatus(event.target.value as CmsInquiryStatus)
-                }
-              >
-                <option value="NEW">신규</option>
-                <option value="CONTACTED">연락 완료</option>
-                <option value="DEMO_SCHEDULED">시연 예정</option>
-                <option value="CONVERTED">도입 확정</option>
-                <option value="CLOSED">종료</option>
-              </select>
-            </label>
-            <label className="cms-input">
-              <span>관리자 메모</span>
-              <textarea
-                rows={6}
-                maxLength={5000}
-                placeholder="통화 내용, 후속 일정, 참고 사항을 기록하세요."
-                value={adminMemo}
-                onChange={(event) => setAdminMemo(event.target.value)}
-              />
-            </label>
-            <button className="cms-primary" type="submit" disabled={submitting}>
-              {submitting ? "저장 중" : "문의 처리 내용 저장"}
-            </button>
+              <div className="cms-field-grid">
+                <CmsField label="담당자" value={selectedInquiry.contactName} />
+                <CmsField
+                  label="지역"
+                  value={selectedInquiry.region || "미입력"}
+                />
+                <CmsField
+                  label="약국 프로그램"
+                  value={selectedInquiry.pharmacySystem || "미입력"}
+                />
+                <CmsField
+                  label="월 평균 반품"
+                  value={cmsInquiryReturnVolumeText(
+                    selectedInquiry.monthlyReturnVolume,
+                  )}
+                />
+              </div>
+            </CmsRecordSection>
+            <CmsRecordSection title="문의 내용">
+              <div className="cms-inquiry-message">
+                <span>문의 내용</span>
+                <p>{selectedInquiry.message || "별도 문의 내용이 없습니다."}</p>
+              </div>
+            </CmsRecordSection>
+            <CmsRecordSection
+              title="처리 기록"
+              description="진행 상태와 후속 업무 내용을 기록하세요."
+            >
+              <label className="cms-input">
+                <span>진행 상태</span>
+                <select
+                  value={draftStatus}
+                  onChange={(event) =>
+                    setDraftStatus(event.target.value as CmsInquiryStatus)
+                  }
+                >
+                  <option value="NEW">신규</option>
+                  <option value="CONTACTED">연락 완료</option>
+                  <option value="DEMO_SCHEDULED">시연 예정</option>
+                  <option value="CONVERTED">도입 확정</option>
+                  <option value="CLOSED">종료</option>
+                </select>
+              </label>
+              <label className="cms-input">
+                <span>관리자 메모</span>
+                <textarea
+                  rows={6}
+                  maxLength={5000}
+                  placeholder="통화 내용, 후속 일정, 참고 사항을 기록하세요."
+                  value={adminMemo}
+                  onChange={(event) => setAdminMemo(event.target.value)}
+                />
+              </label>
+            </CmsRecordSection>
           </form>
         </CmsSheet>
       )}
@@ -18362,7 +18326,7 @@ function CmsAccountPage({
   const [sheetOpen, setSheetOpen] = useState(false);
   const accountPagination = usePagination(
     accounts,
-    CMS_PAGE_SIZES.accounts,
+    CMS_PAGE_SIZE,
     `${query}|${accounts.length}`,
   );
   const rootSelfSelected =
@@ -18377,6 +18341,7 @@ function CmsAccountPage({
   return (
     <section className="cms-content cms-list-page cms-account-page">
       <div className="cms-table-card">
+        <CmsListHeading title="계정 목록" count={accounts.length} />
         <div className="cms-toolbar">
           <div className="cms-pills">
             <span>계정 {accounts.length}</span>
@@ -18436,13 +18401,29 @@ function CmsAccountPage({
       </div>
       {sheetOpen && selectedAccount && (
         <CmsSheet
+          footer={
+            <button
+              className="cms-primary"
+              type="submit"
+              form="cms-account-edit-form"
+              disabled={
+                submitting || !draft.loginId.trim() || !draft.accountName.trim()
+              }
+            >
+              {submitting ? "저장 중" : "계정 저장"}
+            </button>
+          }
           title={selectedAccount.loginId}
           subtitle={`${selectedAccount.pharmacyName} · ${accountTypeLabel(
             selectedAccount,
           )}`}
           onClose={() => setSheetOpen(false)}
         >
-          <form className="cms-sheet-body" onSubmit={onSave}>
+          <form
+            id="cms-account-edit-form"
+            className="cms-sheet-body cms-record-form"
+            onSubmit={onSave}
+          >
             <div className="cms-account-edit-summary">
               <span
                 className={`cms-badge ${cmsAccountStatusClass(
@@ -18457,73 +18438,79 @@ function CmsAccountPage({
                 {selectedAccount.pharmacyId}
               </em>
             </div>
-            <CmsField label="약국명" value={selectedAccount.pharmacyName} />
-            <label className="cms-input">
-              <span>로그인 ID</span>
-              <input
-                autoComplete="off"
-                disabled={rootSelfSelected}
-                value={draft.loginId}
-                onChange={(event) => onChange({ loginId: event.target.value })}
-                required
-              />
-            </label>
-            <label className="cms-input">
-              <span>계정명</span>
-              <input
-                autoComplete="off"
-                value={draft.accountName}
-                onChange={(event) =>
-                  onChange({ accountName: event.target.value })
-                }
-                required
-              />
-            </label>
-            <label className="cms-input">
-              <span>계정 상태</span>
-              <select
-                disabled={rootSelfSelected}
-                value={draft.status}
-                onChange={(event) =>
-                  onChange({
-                    status: event.target.value as CmsAccountStatus,
-                  })
-                }
-              >
-                <option value="ACTIVE">활성</option>
-                <option value="INACTIVE">비활성</option>
-                <option value="LOCKED">잠김</option>
-              </select>
-            </label>
-            {rootSelfSelected && (
-              <p className="cms-form-hint">
-                현재 로그인한 root 계정은 로그인 ID와 상태를 변경할 수 없습니다.
-              </p>
-            )}
-            <label className="cms-input">
-              <span>새 비밀번호</span>
-              <input
-                autoComplete="new-password"
-                placeholder="비워두면 기존 비밀번호 유지"
-                type="password"
-                value={draft.newPassword}
-                onChange={(event) =>
-                  onChange({ newPassword: event.target.value })
-                }
-              />
-            </label>
-            <p className="cms-form-hint">
-              비밀번호 변경에는 기존 비밀번호 확인이 필요하지 않습니다.
-            </p>
-            <button
-              className="cms-primary"
-              type="submit"
-              disabled={
-                submitting || !draft.loginId.trim() || !draft.accountName.trim()
-              }
+            <CmsRecordSection
+              title="기본 정보"
+              description="약국과 로그인 계정 정보를 확인하세요."
             >
-              {submitting ? "저장 중" : "계정 저장"}
-            </button>
+              <CmsField label="약국명" value={selectedAccount.pharmacyName} />
+              <label className="cms-input">
+                <span>로그인 ID</span>
+                <input
+                  autoComplete="off"
+                  disabled={rootSelfSelected}
+                  value={draft.loginId}
+                  onChange={(event) =>
+                    onChange({ loginId: event.target.value })
+                  }
+                  required
+                />
+              </label>
+              <label className="cms-input">
+                <span>계정명</span>
+                <input
+                  autoComplete="off"
+                  value={draft.accountName}
+                  onChange={(event) =>
+                    onChange({ accountName: event.target.value })
+                  }
+                  required
+                />
+              </label>
+            </CmsRecordSection>
+            <CmsRecordSection title="계정 상태">
+              <label className="cms-input">
+                <span>계정 상태</span>
+                <select
+                  disabled={rootSelfSelected}
+                  value={draft.status}
+                  onChange={(event) =>
+                    onChange({
+                      status: event.target.value as CmsAccountStatus,
+                    })
+                  }
+                >
+                  <option value="ACTIVE">활성</option>
+                  <option value="INACTIVE">비활성</option>
+                  <option value="LOCKED">잠김</option>
+                </select>
+              </label>
+              {rootSelfSelected && (
+                <p className="cms-form-hint">
+                  현재 로그인한 root 계정은 로그인 ID와 상태를 변경할 수
+                  없습니다.
+                </p>
+              )}
+            </CmsRecordSection>
+            <CmsRecordSection
+              title="비밀번호 변경"
+              description="변경할 때만 새 비밀번호를 입력하세요."
+            >
+              <label className="cms-input">
+                <span>새 비밀번호</span>
+                <input
+                  autoComplete="new-password"
+                  placeholder="비워두면 기존 비밀번호 유지"
+                  type="password"
+                  value={draft.newPassword}
+                  onChange={(event) =>
+                    onChange({ newPassword: event.target.value })
+                  }
+                />
+              </label>
+              <p className="cms-form-hint">
+                비밀번호 변경에는 기존 비밀번호 확인이 필요하지 않습니다.
+              </p>
+            </CmsRecordSection>
           </form>
         </CmsSheet>
       )}
@@ -18707,16 +18694,11 @@ function CmsDashboard({
   const substitutedShortageCount = hasDashboardData
     ? data.tasks.substitutedShortages
     : substitutedShortageRecords.length;
-  const prescriptionRecordCount = hasDashboardData
-    ? data.tasks.failedDeductions + data.tasks.shortageDeductions
-    : deductionRecords.length;
-  const prescriptionWorkTotal = hasDashboardData
-    ? data.tasks.prescriptionIssues
-    : activeShortageCount + failedPrescriptionCount;
   const inventoryTaskTotal =
     orderNeededShortageCount +
     data.tasks.unpricedVirtualStocks +
-    data.tasks.openReturnReviews;
+    data.tasks.openReturnReviews +
+    failedPrescriptionCount;
   const inventoryTaskItems: Array<{
     action: string;
     count: number;
@@ -18749,41 +18731,13 @@ function CmsDashboard({
       title: "확정되지 않은 반품",
       tone: "blue",
     },
-  ];
-  const prescriptionTaskItems: Array<{
-    count: number;
-    description: string;
-    href: string;
-    title: string;
-    tone: "blue" | "amber" | "red";
-  }> = [
     {
-      count: activeShortageCount,
-      description: "부족 수량과 연결된 처방을 확인하세요",
-      href: "/cms/inventory/shortages",
-      title: "초과 처방 확인",
-      tone: "red",
-    },
-    {
+      action: "처방 확인",
       count: failedPrescriptionCount,
-      description: "재고 매칭이 필요한 처방 약품입니다",
+      description: "차감하지 못했거나 확인을 기다리는 처방입니다.",
       href: "/cms/prescriptions",
-      title: "차감 실패 처리",
+      title: "차감 확인이 필요한 처방",
       tone: "red",
-    },
-    {
-      count: orderNeededShortageCount,
-      description: "아직 주문 처리로 넘기지 않은 부족분입니다",
-      href: "/cms/inventory/shortages",
-      title: "주문 필요 부족분",
-      tone: "amber",
-    },
-    {
-      count: prescriptionRecordCount,
-      description: "차감 실패와 부족분을 처방 단위로 확인합니다",
-      href: "/cms/prescriptions",
-      title: "처방 이슈 보기",
-      tone: "blue",
     },
   ];
   const visibleActivities = data.recentActivities.filter((activity) => {
@@ -18793,31 +18747,48 @@ function CmsDashboard({
     );
   });
   const recentReceiptHistories = receiptHistories.slice(0, 5);
-  const receiptHistoryQuantity = receiptHistories.reduce(
+  const receiptHistoryQuantity = recentReceiptHistories.reduce(
     (sum, history) => sum + history.productTotalQuantity,
     0,
   );
-  const flowTotal =
-    data.todayMovements.receivedQuantity +
-    data.todayMovements.returnedQuantity +
-    data.todayMovements.prescriptionDeductedQuantity +
-    Math.abs(data.todayMovements.manualAdjustedQuantity);
+  const flowItems: CmsDailyFlowItem[] = [
+    {
+      label: "입고",
+      value: data.todayMovements.receivedQuantity,
+      tone: "blue",
+    },
+    {
+      label: "반품",
+      value: data.todayMovements.returnedQuantity,
+      tone: "amber",
+    },
+    {
+      label: "처방 차감",
+      value: data.todayMovements.prescriptionDeductedQuantity,
+      tone: "ink",
+    },
+    {
+      label: "수동 조정",
+      value: data.todayMovements.manualAdjustedQuantity,
+      tone: "red",
+    },
+  ];
   const stockSummaryItems = [
     {
       label: "보유 재고 품목",
-      value: `${data.stockSummary.stockCount}`,
+      value: currency(data.stockSummary.stockCount),
       unit: "종",
+      detail: `관리약 ${currency(data.stockSummary.controlledStockCount)}종`,
+      icon: PackageCheck,
+      href: "/cms/inventory",
     },
     {
       label: "총 보유 수량",
       value: currency(data.stockSummary.totalQuantity),
       unit: "개",
-    },
-    {
-      label: "재고 확인 필요",
-      value: `${inventoryTaskTotal}`,
-      unit: "건",
-      tone: inventoryTaskTotal > 0 ? "red" : "",
+      detail: `0개 재고 ${currency(data.stockSummary.zeroStockCount)}종`,
+      icon: ClipboardList,
+      href: "/cms/inventory",
     },
     ...(canViewAmounts
       ? [
@@ -18826,7 +18797,8 @@ function CmsDashboard({
             value: compactKoreanCurrency(data.stockSummary.estimatedAmount),
             unit: "원",
             detail: `전체 ${currency(data.stockSummary.estimatedAmount)}원`,
-            tone: "blue",
+            icon: ShoppingCart,
+            href: "/cms/inventory",
           },
         ]
       : []),
@@ -18837,36 +18809,21 @@ function CmsDashboard({
     ["임의 재고", `${data.stockSummary.virtualStockCount}종`],
     ["0개 재고", `${data.stockSummary.zeroStockCount}종`],
   ];
-  const shortageStatusItems = [
-    ["주문 필요", `${orderNeededShortageCount}건`],
-    ["주문 완료", `${orderedShortageCount}건`],
-    ["보류", `${holdShortageCount}건`],
-    ["대체 처리", `${substitutedShortageCount}건`],
+  const shortageStatusItems: CmsStatusItem[] = [
+    { label: "주문 필요", count: orderNeededShortageCount, tone: "amber" },
+    { label: "주문 완료", count: orderedShortageCount, tone: "blue" },
+    { label: "보류", count: holdShortageCount, tone: "muted" },
+    { label: "대체 처리", count: substitutedShortageCount, tone: "teal" },
   ];
 
   return (
     <section className="cms-content cms-dashboard-page">
-      <div className="cms-dashboard-overview">
-        <header className="cms-dashboard-intro">
-          <div className="cms-dashboard-intro-copy">
-            <h1>{pharmacyGreetingName} {greetingRole}, 안녕하세요.</h1>
-            <p>오늘의 재고와 확인할 업무를 한눈에 볼 수 있어요.</p>
-            <div
-              className={`cms-dashboard-freshness ${
-                taskCountsRefreshing ? "is-refreshing" : ""
-              }`}
-              aria-live="polite"
-            >
-              <RefreshCw size={13} strokeWidth={2.4} aria-hidden="true" />
-              <span>
-                {taskCountsRefreshing
-                  ? "처방 업무 수 갱신 중"
-                  : taskCountsUpdatedAt
-                    ? `처방 업무 ${taskCountsUpdatedAt} 갱신`
-                    : "처방 업무 최신 상태"}
-              </span>
-            </div>
-          </div>
+      <header className="cms-dashboard-intro">
+        <div className="cms-dashboard-intro-copy">
+          <h2>{pharmacyGreetingName} 운영 현황</h2>
+          <p>{greetingRole}, 재고와 오늘 확인할 업무를 한눈에 살펴보세요.</p>
+        </div>
+        <div className="cms-dashboard-intro-meta">
           <details className="cms-dashboard-period">
             <summary>
               <CalendarDays size={18} strokeWidth={2.1} aria-hidden="true" />
@@ -18899,231 +18856,182 @@ function CmsDashboard({
               </dl>
             </div>
           </details>
-        </header>
-        <section
-          className="cms-dashboard-stock-summary"
-          aria-labelledby="stock-summary-title"
-        >
-          <header>
-            <div>
-              <h2 id="stock-summary-title">재고 현황</h2>
-            </div>
-            <button type="button" onClick={() => navigate("/cms/inventory")}>
-              재고 전체 보기
-              <ArrowRight size={17} strokeWidth={2.2} aria-hidden="true" />
-            </button>
-          </header>
           <div
-            className={`cms-dashboard-stock-metrics ${
-              canViewAmounts ? "" : "is-amount-hidden"
+            className={`cms-dashboard-freshness ${
+              taskCountsRefreshing ? "is-refreshing" : ""
             }`}
+            aria-live="polite"
           >
-            {stockSummaryItems.map((item) => (
-              <div
-                className={`cms-dashboard-stock-metric ${item.tone ?? ""}`}
-                key={item.label}
-              >
-                <span>{item.label}</span>
-                <strong>
-                  {item.value}
-                  <em>{item.unit}</em>
-                </strong>
-                {item.detail && <small>{item.detail}</small>}
-              </div>
-            ))}
+            <RefreshCw size={13} strokeWidth={2.4} aria-hidden="true" />
+            <span>
+              {taskCountsRefreshing
+                ? "처방 업무 수 갱신 중"
+                : taskCountsUpdatedAt
+                  ? `처방 업무 ${taskCountsUpdatedAt} 갱신`
+                  : "처방 업무 최신 상태"}
+            </span>
           </div>
-        </section>
-      </div>
-      <PrescriptionChangeAlert request={apiFetch} navigate={navigate} />
-      {/*
-      <section
-        className={`cms-dashboard-priority ${
-          prescriptionWorkTotal > 0 ? "is-alert" : "is-clear"
-        }`}
-      >
-        <header>
-          <div>
-            <span>{dashboardReferenceMonth} 처방 업무</span>
-            <h3>
-              {prescriptionWorkTotal > 0
-                ? `${prescriptionWorkTotal}건의 처방 업무를 확인해 주세요.`
-                : "지금 바로 처리할 처방 이슈가 없습니다."}
-            </h3>
-            <p>
-              {prescriptionWorkTotal > 0
-                ? "재고 부족과 차감 실패 항목부터 순서대로 처리하세요."
-                : "새로운 이슈가 발생하면 이 영역에 우선 표시됩니다."}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate("/cms/prescriptions")}
-          >
-            처방 업무 전체 보기
-            <ArrowRight size={17} strokeWidth={2.2} aria-hidden="true" />
-          </button>
-        </header>
-        <div className="cms-prescription-task-grid">
-          {prescriptionTaskItems.map((item) => {
-            const isActive = item.count > 0;
-            return (
-              <button
-                className={`cms-prescription-task-card ${
-                  isActive ? "is-active" : ""
-                }`}
-                key={item.title}
-                type="button"
-                onClick={() => navigate(item.href)}
-              >
-                <span
-                  className="cms-prescription-task-state"
-                  aria-hidden="true"
-                >
-                  {isActive ? (
-                    <AlertTriangle size={18} strokeWidth={2.2} />
-                  ) : (
-                    <CircleCheck size={18} strokeWidth={2.2} />
-                  )}
-                </span>
-                <span className="cms-prescription-task-copy">
-                  <strong>{item.title}</strong>
-                  <em>{item.description}</em>
-                </span>
-                <span className="cms-prescription-task-count">
-                  <b>{item.count}</b>
-                  <em>건</em>
-                </span>
-                <ArrowRight
-                  className="cms-prescription-task-arrow"
-                  size={17}
-                  strokeWidth={2.2}
-                  aria-hidden="true"
-                />
-              </button>
-            );
-          })}
         </div>
-      </section> */}
+      </header>
 
-      <div className="cms-dashboard-inventory-tasks">
+      <PrescriptionChangeAlert request={apiFetch} navigate={navigate} />
+      <section
+        className="cms-dashboard-inventory-tasks"
+        aria-labelledby="inventory-task-title"
+      >
         <div className="cms-dashboard-inventory-task-heading">
           <div>
-            <span>바로 처리할 업무</span>
+            <h3 id="inventory-task-title">오늘 확인할 업무</h3>
             <strong>
               {inventoryTaskTotal > 0
-                ? `${inventoryTaskTotal}건의 재고 업무가 남아 있습니다.`
+                ? `${inventoryTaskTotal}건의 업무를 확인해 주세요.`
                 : "현재 처리할 재고 업무가 없습니다."}
             </strong>
           </div>
           <em>항목을 선택하면 처리 화면으로 이동합니다.</em>
         </div>
         <div className="cms-dashboard-inventory-task-grid">
-          {inventoryTaskItems.map((item) => (
+          {inventoryTaskItems
+            .filter((item) => item.count > 0)
+            .map((item) => (
+              <button
+                className={`cms-dashboard-inventory-task ${item.tone} ${
+                  item.count > 0 ? "is-active" : "is-clear"
+                }`}
+                key={item.title}
+                type="button"
+                onClick={() => navigate(item.href)}
+              >
+                <span className="cms-dashboard-inventory-task-state">
+                  {item.count > 0 ? (
+                    <AlertTriangle size={17} strokeWidth={2.3} />
+                  ) : (
+                    <CircleCheck size={17} strokeWidth={2.3} />
+                  )}
+                </span>
+                <span className="cms-dashboard-inventory-task-copy">
+                  <strong>{item.title}</strong>
+                  <em>{item.description}</em>
+                </span>
+                <span className="cms-dashboard-inventory-task-count">
+                  <b>{item.count}</b>
+                  <em>건</em>
+                </span>
+                <span className="cms-dashboard-inventory-task-action">
+                  {item.action}
+                  <ArrowRight size={15} strokeWidth={2.4} aria-hidden="true" />
+                </span>
+              </button>
+            ))}
+          {inventoryTaskTotal === 0 && (
+            <p className="cms-dashboard-work-clear">
+              <CircleCheck size={20} aria-hidden="true" />
+              지금 확인할 업무가 없습니다.
+            </p>
+          )}
+        </div>
+        {inventoryTaskItems.some((item) => item.count === 0) && (
+          <details
+            className="cms-dashboard-clear-tasks"
+            aria-label="대기 중인 항목이 없는 업무"
+          >
+            <summary>
+              <span>대기 없는 업무</span>
+              <span>
+                {inventoryTaskItems.filter((item) => item.count === 0).length}종
+              </span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </summary>
+            <div>
+              {inventoryTaskItems
+                .filter((item) => item.count === 0)
+                .map((item) => (
+                  <button
+                    type="button"
+                    key={item.title}
+                    onClick={() => navigate(item.href)}
+                  >
+                    <CircleCheck size={14} aria-hidden="true" />
+                    <span>{item.title}</span>
+                    <em>없음</em>
+                  </button>
+                ))}
+            </div>
+          </details>
+        )}
+      </section>
+
+      <section
+        className="cms-dashboard-stock-summary"
+        aria-labelledby="stock-summary-title"
+      >
+        <header>
+          <div>
+            <h3 id="stock-summary-title">재고 핵심 지표</h3>
+          </div>
+          <button type="button" onClick={() => navigate("/cms/inventory")}>
+            재고 전체 보기
+            <ArrowRight size={17} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        </header>
+        <div
+          className={`cms-dashboard-stock-metrics ${
+            canViewAmounts ? "" : "is-amount-hidden"
+          }`}
+        >
+          {stockSummaryItems.map((item) => (
             <button
-              className={`cms-dashboard-inventory-task ${item.tone} ${
-                item.count > 0 ? "is-active" : "is-clear"
-              }`}
-              key={item.title}
+              className="cms-dashboard-stock-metric"
+              key={item.label}
               type="button"
               onClick={() => navigate(item.href)}
             >
-              <span className="cms-dashboard-inventory-task-state">
-                {item.count > 0 ? (
-                  <AlertTriangle size={17} strokeWidth={2.3} />
-                ) : (
-                  <CircleCheck size={17} strokeWidth={2.3} />
-                )}
+              <span className="cms-metric-heading">
+                <item.icon size={18} aria-hidden="true" />
+                <span>{item.label}</span>
               </span>
-              <span className="cms-dashboard-inventory-task-copy">
-                <strong>{item.title}</strong>
-                <em>{item.description}</em>
-              </span>
-              <span className="cms-dashboard-inventory-task-count">
-                <b>{item.count}</b>
-                <em>건</em>
-              </span>
-              <span className="cms-dashboard-inventory-task-action">
-                {item.action}
-                <ArrowRight size={15} strokeWidth={2.4} aria-hidden="true" />
+              <strong>
+                <span>{item.value}</span>
+                <em>{item.unit}</em>
+              </strong>
+              <span className="cms-metric-footer">
+                <small>{item.detail}</small>
+                <ArrowRight size={15} aria-hidden="true" />
               </span>
             </button>
           ))}
         </div>
-      </div>
+      </section>
 
-
-
-      <div className="cms-dashboard-grid">
+      <div className="cms-dashboard-overview">
         <CmsDashboardPanel
           className="cms-dashboard-flow-panel"
           title="오늘 재고 흐름"
-          summary={`총 ${currency(flowTotal)}개`}
+          icon={<ArrowUpDown size={18} aria-hidden="true" />}
+          summary="오늘 00:00~현재 · 단위: 개"
+          action="재고 보기"
+          onAction={() => navigate("/cms/inventory")}
         >
-          <div className="cms-flow-grid">
-            <CmsFlowStat
-              label="입고"
-              value={data.todayMovements.receivedQuantity}
-              tone="blue"
-            />
-            <CmsFlowStat
-              label="반품"
-              value={data.todayMovements.returnedQuantity}
-              tone="amber"
-            />
-            <CmsFlowStat
-              label="처방 차감"
-              value={data.todayMovements.prescriptionDeductedQuantity}
-              tone="amber"
-            />
-            <CmsFlowStat
-              label="수동 조정"
-              value={data.todayMovements.manualAdjustedQuantity}
-              tone="red"
-            />
-          </div>
+          <CmsDailyFlowChart items={flowItems} />
         </CmsDashboardPanel>
 
         <CmsDashboardPanel
+          className="cms-dashboard-status-panel"
           title="초과 처방 처리 상태"
-          summary={`${activeShortageCount}건 진행 중`}
+          icon={<ClipboardList size={18} aria-hidden="true" />}
+          summary="주문 필요·완료·보류·대체 처리"
           action="처리 상태 전체 보기"
           onAction={() => navigate("/cms/inventory/shortages")}
         >
-          <div className="cms-dashboard-status-list">
-            {shortageStatusItems.map(([label, value], index) => (
-              <div
-                className={
-                  index === 0 && orderNeededShortageCount > 0
-                    ? "is-warning"
-                    : ""
-                }
-                key={label}
-              >
-                <span>
-                  {index === 0 && orderNeededShortageCount > 0 ? (
-                    <AlertTriangle
-                      size={16}
-                      strokeWidth={2.2}
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <CircleCheck
-                      size={16}
-                      strokeWidth={2.2}
-                      aria-hidden="true"
-                    />
-                  )}
-                  {label}
-                </span>
-                <strong>{value}</strong>
-              </div>
-            ))}
-          </div>
+          <CmsShortageStatusChart items={shortageStatusItems} />
         </CmsDashboardPanel>
+      </div>
 
+      <div className="cms-dashboard-grid">
         <CmsDashboardPanel
           className="cms-dashboard-receipt-panel"
           title="최근 입고 이력"
+          icon={<PackageCheck size={18} aria-hidden="true" />}
           summary={`${recentReceiptHistories.length}건 · ${currency(receiptHistoryQuantity)}개`}
           action="입고 이력 전체 보기"
           onAction={() => navigate("/cms/inventory/receipts")}
@@ -19136,7 +19044,7 @@ function CmsDashboard({
                 type="button"
                 onClick={() => navigate("/cms/inventory/receipts")}
               >
-                <div>
+                <div className="cms-receipt-mini-identity">
                   <strong>{history.drugName}</strong>
                   <span>
                     {formatInsuranceCodeForDisplay(history.insuranceCode) ||
@@ -19144,9 +19052,17 @@ function CmsDashboard({
                     · {history.wholesalerName}
                   </span>
                 </div>
-                <b>{currency(history.productTotalQuantity)}개</b>
+                <span className="cms-receipt-mini-quantity">
+                  <b>{currency(history.productTotalQuantity)}</b>
+                  <em>개</em>
+                </span>
                 <time>{history.receivedAt}</time>
-                <ArrowRight size={16} strokeWidth={2.2} aria-hidden="true" />
+                <ChevronRight
+                  className="cms-receipt-mini-arrow"
+                  size={16}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
               </button>
             ))}
             {recentReceiptHistories.length === 0 && (
@@ -19158,51 +19074,57 @@ function CmsDashboard({
           </div>
         </CmsDashboardPanel>
 
-        <CmsDashboardPanel
-          title="재고 참고 정보"
-          summary={`${data.stockSummary.stockCount}종 기준`}
-        >
-          <div className="cms-dashboard-reference-list">
-            {stockReferenceItems.map(([label, value]) => (
-              <div key={label}>
-                <span>{label}</span>
-                <strong>{value}</strong>
-              </div>
-            ))}
-          </div>
-        </CmsDashboardPanel>
-
-        <CmsDashboardPanel
-          title="최근 활동"
-          summary={`최근 ${visibleActivities.length}건`}
-        >
-          <div className="cms-activity-list">
-            {visibleActivities.map((activity) => (
-              <div
-                className="cms-activity-row"
-                key={`${activity.type}-${activity.id}`}
-              >
-                <span
-                  className={`cms-activity-icon ${activity.tone}`}
-                  aria-hidden="true"
-                >
-                  <Clock3 size={15} strokeWidth={2.2} />
-                </span>
-                <div>
-                  <strong>{activity.title}</strong>
-                  <span>{activity.description}</span>
+        <div className="cms-dashboard-support">
+          <CmsDashboardPanel
+            className="cms-dashboard-reference-panel"
+            title="재고 참고 정보"
+            icon={<ClipboardList size={18} aria-hidden="true" />}
+            summary={`${data.stockSummary.stockCount}종 기준`}
+          >
+            <div className="cms-dashboard-reference-list">
+              {stockReferenceItems.map(([label, value]) => (
+                <div key={label}>
+                  <span>{label}</span>
+                  <strong>{value}</strong>
                 </div>
-                <time>{activity.occurredAt}</time>
-              </div>
-            ))}
-            {visibleActivities.length === 0 && (
-              <p className="cms-empty">
-                아직 표시할 활동이 없습니다. 재고 작업을 시작하면 기록이
-                표시됩니다.
-              </p>
-            )}
-          </div>
-        </CmsDashboardPanel>
+              ))}
+            </div>
+          </CmsDashboardPanel>
+
+          <CmsDashboardPanel
+            className="cms-dashboard-activity-panel"
+            title="최근 활동"
+            icon={<History size={18} aria-hidden="true" />}
+            summary={`최근 ${visibleActivities.length}건`}
+          >
+            <div className="cms-activity-list">
+              {visibleActivities.map((activity) => (
+                <div
+                  className="cms-activity-row"
+                  key={`${activity.type}-${activity.id}`}
+                >
+                  <span
+                    className={`cms-activity-icon ${activity.tone}`}
+                    aria-hidden="true"
+                  >
+                    <Clock3 size={15} strokeWidth={2.2} />
+                  </span>
+                  <div>
+                    <strong>{activity.title}</strong>
+                    <span>{activity.description}</span>
+                  </div>
+                  <time>{activity.occurredAt}</time>
+                </div>
+              ))}
+              {visibleActivities.length === 0 && (
+                <p className="cms-empty">
+                  아직 표시할 활동이 없습니다. 재고 작업을 시작하면 기록이
+                  표시됩니다.
+                </p>
+              )}
+            </div>
+          </CmsDashboardPanel>
+        </div>
       </div>
     </section>
   );
@@ -19212,6 +19134,7 @@ function CmsDashboardPanel({
   action,
   children,
   className = "",
+  icon,
   onAction,
   summary,
   title,
@@ -19219,6 +19142,7 @@ function CmsDashboardPanel({
   action?: string;
   children: ReactNode;
   className?: string;
+  icon?: ReactNode;
   onAction?: () => void;
   summary?: string;
   title: string;
@@ -19226,9 +19150,12 @@ function CmsDashboardPanel({
   return (
     <section className={`cms-dashboard-panel ${className}`.trim()}>
       <header>
-        <div>
-          <h3>{title}</h3>
-          {summary && <span>{summary}</span>}
+        <div className="cms-dashboard-panel-heading">
+          {icon && <span className="cms-dashboard-panel-icon">{icon}</span>}
+          <div>
+            <h3>{title}</h3>
+            {summary && <span>{summary}</span>}
+          </div>
         </div>
         {action && (
           <button type="button" onClick={onAction}>
@@ -19239,24 +19166,6 @@ function CmsDashboardPanel({
       </header>
       <div className="cms-dashboard-panel-body">{children}</div>
     </section>
-  );
-}
-
-function CmsFlowStat({
-  label,
-  tone,
-  value,
-}: {
-  label: string;
-  tone: "blue" | "amber" | "red";
-  value: number;
-}) {
-  return (
-    <div className={`cms-flow-stat ${tone}`}>
-      <span>{label}</span>
-      <strong>{currency(value)}</strong>
-      <em>개</em>
-    </div>
   );
 }
 
@@ -19433,6 +19342,10 @@ function CmsMasterPage({
   return (
     <section className="cms-content cms-list-page cms-master-page">
       <div className="cms-table-card">
+        <CmsListHeading
+          title="약품 기준 데이터"
+          count={pagination.totalItems}
+        />
         <div className="cms-toolbar">
           <div className="cms-pills">
             <span>전체 {pagination.totalItems}</span>
@@ -19449,6 +19362,7 @@ function CmsMasterPage({
             <span className="search-icon" />
             <input
               placeholder="표준코드 · 보험코드 · 약명 검색"
+              aria-label="기준 데이터 검색"
               value={masterQuery}
               onChange={(event) => onQuery(event.target.value)}
             />
@@ -19462,7 +19376,7 @@ function CmsMasterPage({
             비활성 포함
           </label>
           <label className="cms-upload-btn">
-            CSV Import
+            CSV 올리기
             <input
               type="file"
               accept=".csv,text/csv"
@@ -19475,9 +19389,9 @@ function CmsMasterPage({
         <div className="cms-table-scroll">
           <div className="cms-table master">
             <div className="cms-tr cms-th">
+              <span>약품명</span>
               <span>표준코드</span>
               <span>보험코드</span>
-              <span>한글상품명</span>
               <span>규격</span>
               <span>총수량</span>
               <span>가격</span>
@@ -19493,11 +19407,11 @@ function CmsMasterPage({
                   setSheetOpen(true);
                 }}
               >
+                <strong data-label="약품명">{master.name}</strong>
                 <span data-label="표준코드">
                   {shortCode(master.standardCode)}
                 </span>
                 <span data-label="보험코드">{master.insuranceCode || "-"}</span>
-                <strong data-label="약품명">{master.name}</strong>
                 <span data-label="규격">{master.spec}</span>
                 <span data-label="총수량">{master.productTotalQuantity}</span>
                 <span data-label="가격">{currency(master.price)}원</span>
@@ -19520,67 +19434,103 @@ function CmsMasterPage({
       </div>
       {sheetOpen && selectedMaster && (
         <CmsSheet
-          title={selectedMaster.name}
-          subtitle={statusText(selectedMaster.status)}
-          onClose={() => setSheetOpen(false)}
-        >
-          <div className="cms-sheet-body">
-            <span className={`cms-badge ${statusClass(selectedMaster.status)}`}>
-              {statusText(selectedMaster.status)}
-            </span>
-            <CmsEditableField
-              label="표준코드"
-              value={selectedMaster.standardCode}
-              mono
-              onChange={(value) =>
-                onMasterChange(selectedMaster.id, { standardCode: value })
-              }
-            />
-            <CmsEditableField
-              label="보험코드"
-              value={selectedMaster.insuranceCode}
-              mono
-              onChange={(value) =>
-                onMasterChange(selectedMaster.id, { insuranceCode: value })
-              }
-            />
-            <div className="cms-field-grid">
-              <CmsEditableField
-                label="약품규격"
-                value={selectedMaster.spec}
-                onChange={(value) =>
-                  onMasterChange(selectedMaster.id, { spec: value })
-                }
-              />
-              <CmsEditableField
-                label="제품총수량"
-                value={`${selectedMaster.productTotalQuantity}`}
-                onChange={(value) =>
-                  onMasterChange(selectedMaster.id, {
-                    productTotalQuantity: Number(value) || 0,
-                  })
-                }
-              />
-            </div>
-            <CmsEditableField
-              label="한글상품명"
-              value={selectedMaster.name}
-              onChange={(value) =>
-                onMasterChange(selectedMaster.id, { name: value })
-              }
-            />
-            <CmsField
-              label="가격"
-              value={`${currency(selectedMaster.price)}원`}
-            />
+          footer={
             <div className="cms-actions">
-              <button type="button" onClick={() => onRematch(selectedMaster)}>
+              <button
+                className="cms-secondary"
+                type="button"
+                onClick={() => onRematch(selectedMaster)}
+              >
                 매칭 재시도
               </button>
-              <button type="button" onClick={() => onSave(selectedMaster)}>
+              <button
+                className="cms-primary"
+                type="button"
+                onClick={() => onSave(selectedMaster)}
+              >
                 저장
               </button>
             </div>
+          }
+          title="기준 데이터 상세"
+          subtitle={statusText(selectedMaster.status)}
+          onClose={() => setSheetOpen(false)}
+        >
+          <div className="cms-sheet-body cms-record-form">
+            <CmsRecordHero
+              title={selectedMaster.name}
+              badge={
+                <span
+                  className={`cms-badge ${statusClass(selectedMaster.status)}`}
+                >
+                  {statusText(selectedMaster.status)}
+                </span>
+              }
+            >
+              <CmsRecordMetrics
+                items={[
+                  {
+                    label: "제품 총수량",
+                    value: `${currency(selectedMaster.productTotalQuantity)}개`,
+                  },
+                  {
+                    label: "기준 가격",
+                    value: `${currency(selectedMaster.price)}원`,
+                    tone: "blue",
+                  },
+                ]}
+              />
+            </CmsRecordHero>
+            <CmsRecordSection title="약품 정보">
+              {" "}
+              <CmsEditableField
+                label="한글상품명"
+                value={selectedMaster.name}
+                onChange={(value) =>
+                  onMasterChange(selectedMaster.id, { name: value })
+                }
+              />
+              <div className="cms-field-grid">
+                <CmsEditableField
+                  label="약품규격"
+                  value={selectedMaster.spec}
+                  onChange={(value) =>
+                    onMasterChange(selectedMaster.id, { spec: value })
+                  }
+                />
+                <CmsEditableField
+                  label="제품총수량"
+                  value={`${selectedMaster.productTotalQuantity}`}
+                  onChange={(value) =>
+                    onMasterChange(selectedMaster.id, {
+                      productTotalQuantity: Number(value) || 0,
+                    })
+                  }
+                />
+              </div>
+            </CmsRecordSection>
+            <CmsRecordSection
+              title="식별 코드"
+              description="매칭에 사용하는 표준코드와 보험코드입니다."
+            >
+              {" "}
+              <CmsEditableField
+                label="표준코드"
+                value={selectedMaster.standardCode}
+                mono
+                onChange={(value) =>
+                  onMasterChange(selectedMaster.id, { standardCode: value })
+                }
+              />
+              <CmsEditableField
+                label="보험코드"
+                value={selectedMaster.insuranceCode}
+                mono
+                onChange={(value) =>
+                  onMasterChange(selectedMaster.id, { insuranceCode: value })
+                }
+              />
+            </CmsRecordSection>
           </div>
         </CmsSheet>
       )}
@@ -19598,7 +19548,7 @@ function CmsImportPage({
   const failedJob = jobs.find((job) => job.status === "FAILED");
   const jobPagination = usePagination(
     jobs,
-    CMS_PAGE_SIZES.importJobs,
+    CMS_PAGE_SIZE,
     `${jobs.length}`,
   );
 
@@ -19727,6 +19677,10 @@ function CmsInventoryPage({
   const [sheetMode, setSheetMode] = useState<
     "adjust" | "create" | "virtualPrice" | null
   >(null);
+  const stockDialogRef = useCmsDialogFocus(
+    () => setSheetMode(null),
+    Boolean(sheetMode),
+  );
   const [sheetStockId, setSheetStockId] = useState<string | null>(null);
   const [createDraft, setCreateDraft] = useState<CmsStockCreateDraft>(
     emptyCmsStockCreateDraft,
@@ -19748,7 +19702,7 @@ function CmsInventoryPage({
   const normalizedQuery = normalizeSearchText(query);
   const stockPagination = usePagination(
     stocks,
-    CMS_PAGE_SIZES.inventory,
+    CMS_PAGE_SIZE,
     `${normalizedQuery}|${controlledFilter}|${stocks.length}`,
   );
   const stockValue = stocks.reduce(
@@ -19850,110 +19804,95 @@ function CmsInventoryPage({
 
   return (
     <section className="cms-content cms-list-page cms-inventory-page">
-      <CmsKpiGrid className="cms-inventory-overview" columns={5} tabletColumns={3}>
+      <CmsKpiGrid columns={5}>
         <CmsKpi label="보유 품목" value={`${stocks.length}`} unit="종" />
         <CmsKpi
           label="총 보유 수량"
-          value={currency(
-            stocks.reduce((sum, item) => sum + item.quantity, 0),
-          )}
+          value={currency(stocks.reduce((sum, item) => sum + item.quantity, 0))}
           unit="개"
         />
         <CmsKpi
           label="예상 재고 금액"
-          detail={`전체 ${currency(displayedStockValue)}원`}
+          detail={`${currency(displayedStockValue)}원`}
           value={compactKoreanCurrency(displayedStockValue)}
           unit="원"
         />
         <CmsKpi label="향정 품목" value={`${controlledCount}`} unit="종" />
         <CmsKpi label="임의 재고" value={`${virtualCount}`} unit="종" />
       </CmsKpiGrid>
-      <div className="cms-toolbar">
-        {/* <div className="cms-pills">
-          <span>
-            {searchStatus === "loading"
-              ? "검색 중"
-              : searchStatus === "short"
-                ? "2글자 이상 입력"
-                : searchStatus === "error"
-                  ? "오프라인 결과"
-                  : normalizedQuery
-                    ? "검색 결과"
-                    : "전체 재고"}
-          </span>
-        </div> */}
-        <div className="cms-inventory-search-controls">
-          <label className="cms-search">
-            <span className="search-icon" />
-            <input
-              aria-label="재고 검색"
-              placeholder="약품명 · 보험코드 검색"
-              value={query}
-              onChange={(event) => onQuery(event.target.value)}
-            />
-          </label>
-          <div className="cms-inventory-filter" role="tablist">
-            {(
-              [
-                ["ALL", "전체"],
-                ["CONTROLLED", "향정"],
-                ["NON_CONTROLLED", "비향정"],
-                ["VIRTUAL", "임의"],
-                ["UNPRICED_VIRTUAL", "가격 미입력"],
-              ] as Array<[CmsStockControlledFilter, string]>
-            ).map(([value, label]) => (
-              <button
-                className={controlledFilter === value ? "is-active" : ""}
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={controlledFilter === value}
-                onClick={() => onControlledFilter(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="cms-toolbar-actions">
-          {/* {(debugToolsEnabled || canSyncSnapshot) && (
-            <button
-              className="cms-secondary cms-toolbar-action"
-              type="button"
-              onClick={() => setDebugLargeAmount((current) => !current)}
-            >
-              {debugLargeAmount ? "실제 금액" : "큰 금액 테스트"}
-            </button>
-          )} */}
-          {canSyncSnapshot && (
-            <button
-              className="cms-secondary cms-toolbar-action cms-inventory-sync-button"
-              type="button"
-              onClick={() => {
-                setSyncResult(null);
-                setSyncError("");
-                setSyncPharmacyId(syncSnapshotDefaultPharmacyId);
-                setSyncModalOpen(true);
-              }}
-            >
-              <RefreshCw size={14} strokeWidth={2.5} />
-              재고 재동기화
-            </button>
-          )}
-          <button
-            className="cms-primary cms-toolbar-action cms-inventory-create-button"
-            type="button"
-            onClick={openCreateSheet}
-          >
-            <Plus size={16} aria-hidden="true" />
-            약품 생성
-          </button>
-        </div>
-      </div>
       <div className="cms-table-card">
-        <div className="cms-inventory-list-heading">
-          <h2>재고 목록</h2>
-          <span>총 {currency(stockPagination.totalItems)}건</span>
+        <CmsSegmentFilter
+          label="재고 분류"
+          items={(
+            [
+              ["ALL", "전체 재고"],
+              ["CONTROLLED", "향정"],
+              ["NON_CONTROLLED", "비향정"],
+              ["VIRTUAL", "임의 재고"],
+              ["UNPRICED_VIRTUAL", "가격 미입력"],
+            ] as Array<[CmsStockControlledFilter, string]>
+          ).map(([value, label]) => ({ value, label }))}
+          value={controlledFilter}
+          onChange={onControlledFilter}
+        />
+        <div className="cms-toolbar">
+          {/* <div className="cms-pills">
+            <span>
+              {searchStatus === "loading"
+                ? "검색 중"
+                : searchStatus === "short"
+                  ? "2글자 이상 입력"
+                  : searchStatus === "error"
+                    ? "오프라인 결과"
+                    : normalizedQuery
+                      ? "검색 결과"
+                      : "전체 재고"}
+            </span>
+          </div> */}
+          <div className="cms-inventory-search-controls">
+            <label className="cms-search">
+              <span className="search-icon" />
+              <input
+                placeholder="약품명 · 보험코드 검색"
+                aria-label="재고 검색"
+                value={query}
+                onChange={(event) => onQuery(event.target.value)}
+              />
+            </label>
+          </div>
+          <div className="cms-toolbar-actions">
+            {/* {(debugToolsEnabled || canSyncSnapshot) && (
+              <button
+                className="cms-secondary cms-toolbar-action"
+                type="button"
+                onClick={() => setDebugLargeAmount((current) => !current)}
+              >
+                {debugLargeAmount ? "실제 금액" : "큰 금액 테스트"}
+              </button>
+            )} */}
+            {canSyncSnapshot && (
+              <button
+                className="cms-secondary cms-toolbar-action cms-inventory-sync-button"
+                type="button"
+                onClick={() => {
+                  setSyncResult(null);
+                  setSyncError("");
+                  setSyncPharmacyId(syncSnapshotDefaultPharmacyId);
+                  setSyncModalOpen(true);
+                }}
+              >
+                <RefreshCw size={14} strokeWidth={2.5} />
+                재고 재동기화
+              </button>
+            )}
+            <button
+              className="cms-primary cms-toolbar-action cms-inventory-create-button"
+              type="button"
+              onClick={openCreateSheet}
+            >
+              약품 생성
+            </button>
+          </div>
         </div>
         <div className="cms-table-scroll">
           <div className="cms-table inventory">
@@ -19983,7 +19922,6 @@ function CmsInventoryPage({
                   direction={sortDirection}
                 />
               </button>
-              <span>보험코드</span>
               <span>가격</span>
               <button
                 className={`cms-sort-header ${
@@ -20033,7 +19971,12 @@ function CmsInventoryPage({
                 }}
               >
                 <div data-label="약품명" className="cms-stock-name-cell">
-                  <strong>{stock.name}</strong>
+                  <span className="cms-stock-identity">
+                    <strong>{stock.name}</strong>
+                    <small>
+                      {formatInsuranceCodeForDisplay(stock.insuranceCode)}
+                    </small>
+                  </span>
                   {isVirtualStock(stock) && (
                     <span className="cms-badge virtual">임의</span>
                   )}
@@ -20050,9 +19993,6 @@ function CmsInventoryPage({
                     </span>
                   )}
                 </div>
-                <span data-label="보험코드">
-                  {formatInsuranceCodeForDisplay(stock.insuranceCode)}
-                </span>
                 <span data-label="가격">{currency(stock.price)}원</span>
                 <span data-label="보유 수량">{stock.quantity}</span>
                 <span data-label="예상 금액">
@@ -20069,16 +20009,14 @@ function CmsInventoryPage({
               </button>
             ))}
             {stocks.length === 0 && (
-              <p className="cms-empty table-empty" role="status">
+              <p className="cms-empty table-empty">
                 {searchStatus === "loading"
-                  ? "재고를 불러오는 중입니다."
-                  : searchStatus === "error"
-                    ? "재고를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."
-                    : searchStatus === "short"
-                      ? "약품명이나 보험코드를 두 글자 이상 입력해 주세요."
-                      : query.trim() || controlledFilter !== "ALL"
-                        ? "조건에 맞는 재고가 없습니다."
-                        : "등록된 재고가 없습니다."}
+                  ? "재고를 조회하고 있습니다."
+                  : searchStatus === "short"
+                    ? "검색어를 2글자 이상 입력해 주세요."
+                    : searchStatus === "error"
+                      ? "재고를 조회하지 못했습니다. 새로고침으로 다시 조회해 주세요."
+                      : "조건에 맞는 재고가 없습니다. 검색어나 필터를 바꿔 주세요."}
               </p>
             )}
           </div>
@@ -20087,6 +20025,28 @@ function CmsInventoryPage({
       </div>
       {syncModalOpen && (
         <CmsModal
+          footer={
+            <div className="cms-confirm-actions">
+              <button
+                className="cms-confirm-button"
+                disabled={syncRunning}
+                type="button"
+                onClick={() => setSyncModalOpen(false)}
+              >
+                {syncResult ? "닫기" : "취소"}
+              </button>
+              {!syncResult && (
+                <button
+                  className="cms-confirm-button is-primary"
+                  disabled={syncRunning || !syncPharmacyId.trim()}
+                  type="button"
+                  onClick={confirmSnapshotSync}
+                >
+                  {syncRunning ? "동기화 중" : "재동기화 실행"}
+                </button>
+              )}
+            </div>
+          }
           title="에이전트 재고 재동기화"
           subtitle="현재 로그인한 약국의 스냅샷 전체 기준"
           variant="confirm"
@@ -20146,26 +20106,6 @@ function CmsInventoryPage({
               </p>
             )}
             {syncError && <p className="cms-sync-error">{syncError}</p>}
-            <div className="cms-confirm-actions">
-              <button
-                className="cms-confirm-button"
-                disabled={syncRunning}
-                type="button"
-                onClick={() => setSyncModalOpen(false)}
-              >
-                {syncResult ? "닫기" : "취소"}
-              </button>
-              {!syncResult && (
-                <button
-                  className="cms-confirm-button is-primary"
-                  disabled={syncRunning || !syncPharmacyId.trim()}
-                  type="button"
-                  onClick={confirmSnapshotSync}
-                >
-                  {syncRunning ? "동기화 중" : "재동기화 실행"}
-                </button>
-              )}
-            </div>
           </div>
         </CmsModal>
       )}
@@ -20177,30 +20117,74 @@ function CmsInventoryPage({
             if (event.target === event.currentTarget) setSheetMode(null);
           }}
         >
-          <aside aria-modal="true" className="cms-sheet" role="dialog">
+          <aside
+            ref={stockDialogRef}
+            aria-modal="true"
+            aria-label={
+              sheetMode === "create"
+                ? "약품 생성"
+                : sheetMode === "virtualPrice"
+                  ? "임의 재고 가격 입력"
+                  : "수동 재고 조정"
+            }
+            className="cms-sheet cms-stock-record-sheet"
+            role="dialog"
+          >
             <header className="cms-sheet-header">
               <div>
-                <strong>
+                <h2>
                   {sheetMode === "create"
                     ? "약품 생성"
                     : sheetMode === "virtualPrice"
                       ? "임의 재고 가격 입력"
                       : "수동 재고 조정"}
-                </strong>
+                </h2>
                 <span>
                   {sheetMode === "create"
                     ? "직접 입력"
                     : (sheetStock?.insuranceCode ?? "-")}
                 </span>
               </div>
-              <button type="button" onClick={() => setSheetMode(null)}>
-                닫기
+              <button
+                aria-label="닫기"
+                type="button"
+                onClick={() => setSheetMode(null)}
+              >
+                <X size={18} strokeWidth={1.7} aria-hidden="true" />
               </button>
             </header>
 
             {sheetMode === "adjust" && sheetStock && (
               <div className="cms-sheet-body">
-                <strong className="cms-selected-name">{sheetStock.name}</strong>
+                <CmsRecordHero
+                  title={sheetStock.name}
+                  description={`보험코드 ${formatInsuranceCodeForDisplay(sheetStock.insuranceCode) || "미기록"}`}
+                  badge={
+                    <span
+                      className={`cms-badge ${isVirtualStock(sheetStock) ? "virtual" : "normal"}`}
+                    >
+                      {isVirtualStock(sheetStock) ? "임의 재고" : "일반 재고"}
+                    </span>
+                  }
+                >
+                  <CmsRecordMetrics
+                    items={[
+                      {
+                        label: "현재 재고",
+                        value: `${currency(sheetStock.quantity)}개`,
+                        tone: "blue",
+                      },
+                      {
+                        label: "약품 가격",
+                        value: `${currency(sheetStock.price)}원`,
+                      },
+                      {
+                        label: "재고 금액",
+                        value: `${currency(sheetStock.quantity * sheetStock.price)}원`,
+                      },
+                    ]}
+                  />
+                </CmsRecordHero>
                 {sheetStock.controlledDrug.controlled && (
                   <div className="cms-controlled-summary">
                     <span className="cms-badge controlled">향정</span>
@@ -20249,145 +20233,159 @@ function CmsInventoryPage({
                 {(!isVirtualStock(sheetStock) ||
                   stockSheetTab === "quantity") && (
                   <>
-                    <CmsField
-                      label="현재 재고"
-                      value={`${sheetStock.quantity}개`}
-                    />
-                    <div className="cms-segment">
-                      <button
-                        className={
-                          adjustDirection === "INCREASE" ? "is-active" : ""
-                        }
-                        type="button"
-                        onClick={() => onAdjustDirection("INCREASE")}
-                      >
-                        증가
-                      </button>
-                      <button
-                        className={
-                          adjustDirection === "DECREASE" ? "is-active" : ""
-                        }
-                        type="button"
-                        onClick={() => onAdjustDirection("DECREASE")}
-                      >
-                        감소
-                      </button>
-                    </div>
-                    <div className="cms-stepper">
-                      <button
-                        type="button"
-                        onClick={() => onAdjustQuantity(adjustQuantity - 1)}
-                      >
-                        -
-                      </button>
-                      <input
-                        aria-label="조정 수량"
-                        inputMode="numeric"
-                        min={1}
-                        max={999}
-                        type="number"
-                        value={adjustQuantity}
-                        onChange={(event) =>
-                          onAdjustQuantity(Number(event.target.value) || 1)
-                        }
-                      />
-                      <button
-                        type="button"
-                        onClick={() => onAdjustQuantity(adjustQuantity + 1)}
-                      >
-                        +
-                      </button>
-                    </div>
-                    {/* <label className="cms-input">
+                    <CmsRecordSection
+                      title="재고 수량 조정"
+                      description="증가 또는 감소를 선택하고 조정할 수량을 입력하세요."
+                    >
+                      <div className="cms-segment">
+                        <button
+                          className={
+                            adjustDirection === "INCREASE" ? "is-active" : ""
+                          }
+                          type="button"
+                          onClick={() => onAdjustDirection("INCREASE")}
+                        >
+                          증가
+                        </button>
+                        <button
+                          className={
+                            adjustDirection === "DECREASE" ? "is-active" : ""
+                          }
+                          type="button"
+                          onClick={() => onAdjustDirection("DECREASE")}
+                        >
+                          감소
+                        </button>
+                      </div>
+                      <div className="cms-stepper">
+                        <button
+                          type="button"
+                          onClick={() => onAdjustQuantity(adjustQuantity - 1)}
+                        >
+                          -
+                        </button>
+                        <input
+                          aria-label="조정 수량"
+                          inputMode="numeric"
+                          min={1}
+                          max={999}
+                          type="number"
+                          value={adjustQuantity}
+                          onChange={(event) =>
+                            onAdjustQuantity(Number(event.target.value) || 1)
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() => onAdjustQuantity(adjustQuantity + 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+                      {/* <label className="cms-input">
                       <span>조정 사유</span>
                       <input
                         value={adjustMemo}
                         onChange={(event) => onAdjustMemo(event.target.value)}
                       />
                     </label> */}
-                    <div className="cms-after">
-                      <span>조정 후 재고</span>
-                      <strong>
-                        {Math.max(0, sheetStock.quantity + signedQuantity)}개
-                      </strong>
-                    </div>
-                    <button
-                      className="cms-primary"
-                      type="button"
-                      onClick={onAdjust}
-                    >
-                      저장
-                    </button>
+                      <CmsRecordMetrics
+                        items={[
+                          {
+                            label: "현재 재고",
+                            value: `${currency(sheetStock.quantity)}개`,
+                          },
+                          {
+                            label: "조정 수량",
+                            value: `${signedQuantity > 0 ? "+" : ""}${currency(signedQuantity)}개`,
+                          },
+                          {
+                            label: "조정 후 재고",
+                            value: `${currency(Math.max(0, sheetStock.quantity + signedQuantity))}개`,
+                            tone: "blue",
+                          },
+                        ]}
+                      />
+                    </CmsRecordSection>
                   </>
                 )}
 
                 {isVirtualStock(sheetStock) && stockSheetTab === "meta" && (
                   <>
-                    <h2>임의 재고 가격 수정</h2>
-                    <label className="cms-input">
-                      <span>약품 가격</span>
-                      <input
-                        min="0"
-                        type="number"
-                        value={priceDraft}
-                        onChange={(event) =>
-                          setPriceDraft(
-                            Math.max(0, Number(event.target.value) || 0),
-                          )
-                        }
-                      />
-                    </label>
-                    <div className="cms-after">
-                      <span>입력 기준 재고 금액</span>
-                      <strong>
-                        {currency(
-                          sheetStock.quantity * Math.max(0, priceDraft),
-                        )}
-                        원
-                      </strong>
-                    </div>
-                    <button
-                      className="cms-primary"
-                      type="button"
-                      onClick={saveVirtualPrice}
+                    <CmsRecordSection
+                      title="가격 정보"
+                      description="입력한 가격으로 현재 재고 금액을 계산합니다."
                     >
-                      가격 저장
-                    </button>
-                    <div className="cms-divider" />
-                    <div className="cms-section-title-row">
-                      <h2>임의 보험코드 보정</h2>
+                      <label className="cms-input">
+                        <span>약품 가격</span>
+                        <input
+                          min="0"
+                          type="number"
+                          value={priceDraft}
+                          onChange={(event) =>
+                            setPriceDraft(
+                              Math.max(0, Number(event.target.value) || 0),
+                            )
+                          }
+                        />
+                      </label>
+                      <div className="cms-after">
+                        <span>입력 기준 재고 금액</span>
+                        <strong>
+                          {currency(
+                            sheetStock.quantity * Math.max(0, priceDraft),
+                          )}
+                          원
+                        </strong>
+                      </div>
                       <button
-                        className="cms-help-icon"
+                        className="cms-primary"
                         type="button"
-                        aria-label="임의 보험코드 보정 설명"
+                        onClick={saveVirtualPrice}
                       >
-                        <CircleHelp size={16} strokeWidth={2.4} />
-                        <span>
-                          입력한 코드와 같은 코드의 약이 있으면 이 재고 수량을
-                          <br />
-                          그 약에 더합니다.
-                          <br />
-                          없으면, 이 임의 재고의 코드만 입력한 코드로 바뀝니다.
-                        </span>
+                        가격 저장
                       </button>
-                    </div>
-                    <label className="cms-input">
-                      <span>전환/병합할 보험코드</span>
-                      <input
-                        value={mergeInsuranceCode}
-                        onChange={(event) =>
-                          onMergeInsuranceCode(event.target.value)
-                        }
-                      />
-                    </label>
-                    <button
-                      className="cms-primary"
-                      disabled={!mergeInsuranceCode.trim()}
-                      type="button"
-                      onClick={onMergeVirtual}
+                    </CmsRecordSection>
+                    <CmsRecordSection
+                      title="보험코드 보정"
+                      description="같은 보험코드의 약품이 있으면 수량을 합치고, 없으면 이 재고의 코드만 바꿉니다."
                     >
-                      실제 코드로 전환/병합
-                    </button>
+                      <div className="cms-section-title-row">
+                        <h2>임의 보험코드 보정</h2>
+                        <button
+                          className="cms-help-icon"
+                          type="button"
+                          aria-label="임의 보험코드 보정 설명"
+                        >
+                          <CircleHelp size={16} strokeWidth={2.4} />
+                          <span>
+                            입력한 코드와 같은 코드의 약이 있으면 이 재고 수량을
+                            <br />
+                            그 약에 더합니다.
+                            <br />
+                            없으면, 이 임의 재고의 코드만 입력한 코드로
+                            바뀝니다.
+                          </span>
+                        </button>
+                      </div>
+                      <label className="cms-input">
+                        <span>전환/병합할 보험코드</span>
+                        <input
+                          value={mergeInsuranceCode}
+                          onChange={(event) =>
+                            onMergeInsuranceCode(event.target.value)
+                          }
+                        />
+                      </label>
+                      <button
+                        className="cms-primary"
+                        disabled={!mergeInsuranceCode.trim()}
+                        type="button"
+                        onClick={onMergeVirtual}
+                      >
+                        실제 코드로 전환/병합
+                      </button>
+                    </CmsRecordSection>
                   </>
                 )}
               </div>
@@ -20396,171 +20394,218 @@ function CmsInventoryPage({
             {sheetMode === "virtualPrice" && sheetStock && (
               <div className="cms-sheet-body">
                 <div className="cms-controlled-summary">
-                  <span className="cms-badge virtual">임의</span>
+                  <span className="cms-badge virtual">임의 재고</span>
                   <strong>{sheetStock.name}</strong>
                   <em>
                     기준 데이터 가격과 자동 연결되지 않는 재고입니다. <br />
                     가격 입력 또는 보험코드 보정이 필요합니다.
                   </em>
                 </div>
-                <CmsField
-                  label="보험코드"
-                  value={formatInsuranceCodeForDisplay(
-                    sheetStock.insuranceCode,
-                  )}
+                <CmsRecordMetrics
+                  items={[
+                    {
+                      label: "현재 재고",
+                      value: `${currency(sheetStock.quantity)}개`,
+                      tone: "blue",
+                    },
+                    {
+                      label: "보험코드",
+                      value:
+                        formatInsuranceCodeForDisplay(
+                          sheetStock.insuranceCode,
+                        ) || "미기록",
+                    },
+                  ]}
                 />
-                <CmsField
-                  label="현재 재고"
-                  value={`${currency(sheetStock.quantity)}개`}
-                />
-                <label className="cms-input">
-                  <span>약품 가격</span>
-                  <input
-                    min="0"
-                    type="number"
-                    value={priceDraft}
-                    onChange={(event) =>
-                      setPriceDraft(
-                        Math.max(0, Number(event.target.value) || 0),
-                      )
-                    }
-                  />
-                </label>
-                <div className="cms-after">
-                  <span>입력 기준 재고 금액</span>
-                  <strong>
-                    {currency(sheetStock.quantity * Math.max(0, priceDraft))}원
-                  </strong>
-                </div>
-                <button
-                  className="cms-primary"
-                  type="button"
-                  onClick={saveVirtualPrice}
+                <CmsRecordSection
+                  title="가격 정보"
+                  description="입력한 가격으로 현재 재고 금액을 계산합니다."
                 >
-                  가격 저장
-                </button>
-                <div className="cms-divider" />
-                <div className="cms-section-title-row">
-                  <h2>임의 보험코드 보정</h2>
+                  <label className="cms-input">
+                    <span>약품 가격</span>
+                    <input
+                      min="0"
+                      type="number"
+                      value={priceDraft}
+                      onChange={(event) =>
+                        setPriceDraft(
+                          Math.max(0, Number(event.target.value) || 0),
+                        )
+                      }
+                    />
+                  </label>
+                  <div className="cms-after">
+                    <span>입력 기준 재고 금액</span>
+                    <strong>
+                      {currency(sheetStock.quantity * Math.max(0, priceDraft))}
+                      원
+                    </strong>
+                  </div>
                   <button
-                    className="cms-help-icon"
+                    className="cms-primary"
                     type="button"
-                    aria-label="임의 보험코드 보정 설명"
+                    onClick={saveVirtualPrice}
                   >
-                    <CircleHelp size={16} strokeWidth={2.4} />
-                    <span>
-                      입력한 코드와 같은 코드의 약이 있으면 이 재고 수량을
-                      <br />
-                      그 약에 더합니다.
-                      <br />
-                      없으면, 이 임의 재고의 코드만 입력한 코드로 바뀝니다.
-                    </span>
+                    가격 저장
                   </button>
-                </div>
-                <label className="cms-input">
-                  <span>전환/병합할 보험코드</span>
-                  <input
-                    value={mergeInsuranceCode}
-                    onChange={(event) =>
-                      onMergeInsuranceCode(event.target.value)
-                    }
-                  />
-                </label>
-                <button
-                  className="cms-primary"
-                  disabled={!mergeInsuranceCode.trim()}
-                  type="button"
-                  onClick={onMergeVirtual}
+                </CmsRecordSection>
+                <CmsRecordSection
+                  title="보험코드 보정"
+                  description="같은 보험코드의 약품이 있으면 수량을 합치고, 없으면 이 재고의 코드만 바꿉니다."
                 >
-                  실제 코드로 전환/병합
-                </button>
+                  <div className="cms-section-title-row">
+                    <h2>임의 보험코드 보정</h2>
+                    <button
+                      className="cms-help-icon"
+                      type="button"
+                      aria-label="임의 보험코드 보정 설명"
+                    >
+                      <CircleHelp size={16} strokeWidth={2.4} />
+                      <span>
+                        입력한 코드와 같은 코드의 약이 있으면 이 재고 수량을
+                        <br />
+                        그 약에 더합니다.
+                        <br />
+                        없으면, 이 임의 재고의 코드만 입력한 코드로 바뀝니다.
+                      </span>
+                    </button>
+                  </div>
+                  <label className="cms-input">
+                    <span>전환/병합할 보험코드</span>
+                    <input
+                      value={mergeInsuranceCode}
+                      onChange={(event) =>
+                        onMergeInsuranceCode(event.target.value)
+                      }
+                    />
+                  </label>
+                  <button
+                    className="cms-primary"
+                    disabled={!mergeInsuranceCode.trim()}
+                    type="button"
+                    onClick={onMergeVirtual}
+                  >
+                    실제 코드로 전환/병합
+                  </button>
+                </CmsRecordSection>
               </div>
             )}
 
             {sheetMode === "create" && (
-              <form className="cms-sheet-body" onSubmit={submitCreateStock}>
-                <div className="cms-input cms-stock-tag-field">
-                  <span>재고 태그</span>
-                  <div className="cms-segment">
-                    <button
-                      className={
-                        createDraft.stockTag === "EXISTING" ? "is-active" : ""
-                      }
-                      type="button"
-                      onClick={() =>
-                        setCreateDraft((current) => ({
-                          ...current,
-                          stockTag: "EXISTING",
-                        }))
-                      }
-                    >
-                      실제 약품
-                    </button>
-                    <button
-                      className={
-                        createDraft.stockTag === "VIRTUAL" ? "is-active" : ""
-                      }
-                      type="button"
-                      onClick={() =>
-                        setCreateDraft((current) => ({
-                          ...current,
-                          stockTag: "VIRTUAL",
-                        }))
-                      }
-                    >
-                      임의 재고
-                    </button>
+              <form
+                id="cms-stock-create-form"
+                className="cms-sheet-body cms-record-form"
+                onSubmit={submitCreateStock}
+              >
+                <CmsRecordSection
+                  title="약품 정보"
+                  description="재고 구분과 약품을 식별할 정보를 입력하세요."
+                >
+                  <div className="cms-input cms-stock-tag-field">
+                    <span>재고 태그</span>
+                    <div className="cms-segment">
+                      <button
+                        className={
+                          createDraft.stockTag === "EXISTING" ? "is-active" : ""
+                        }
+                        type="button"
+                        onClick={() =>
+                          setCreateDraft((current) => ({
+                            ...current,
+                            stockTag: "EXISTING",
+                          }))
+                        }
+                      >
+                        실제 약품
+                      </button>
+                      <button
+                        className={
+                          createDraft.stockTag === "VIRTUAL" ? "is-active" : ""
+                        }
+                        type="button"
+                        onClick={() =>
+                          setCreateDraft((current) => ({
+                            ...current,
+                            stockTag: "VIRTUAL",
+                          }))
+                        }
+                      >
+                        임의 재고
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <label className="cms-input">
-                  <span>약품명</span>
-                  <input
-                    value={createDraft.name}
-                    onChange={(event) =>
-                      setCreateDraft((current) => ({
-                        ...current,
-                        name: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
-                <label className="cms-input">
-                  <span>보험코드</span>
-                  <input
-                    value={createDraft.insuranceCode}
-                    onChange={(event) =>
-                      setCreateDraft((current) => ({
-                        ...current,
-                        insuranceCode: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
-                <div className="cms-field-grid">
                   <label className="cms-input">
-                    <span>가격</span>
+                    <span>약품명</span>
                     <input
-                      min="0"
-                      type="number"
-                      value={createDraft.price}
+                      value={createDraft.name}
                       onChange={(event) =>
                         setCreateDraft((current) => ({
                           ...current,
-                          price: Math.max(0, Number(event.target.value) || 0),
+                          name: event.target.value,
                         }))
                       }
                     />
                   </label>
                   <label className="cms-input">
-                    <span>초기 재고</span>
+                    <span>보험코드</span>
                     <input
-                      min="0"
-                      type="number"
-                      value={createDraft.quantity}
+                      value={createDraft.insuranceCode}
                       onChange={(event) =>
                         setCreateDraft((current) => ({
                           ...current,
-                          quantity: Math.max(
+                          insuranceCode: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </CmsRecordSection>
+                <CmsRecordSection
+                  title="초기 재고"
+                  description="가격과 시작 수량을 확인하세요."
+                >
+                  <div className="cms-field-grid">
+                    <label className="cms-input">
+                      <span>가격</span>
+                      <input
+                        min="0"
+                        type="number"
+                        value={createDraft.price}
+                        onChange={(event) =>
+                          setCreateDraft((current) => ({
+                            ...current,
+                            price: Math.max(0, Number(event.target.value) || 0),
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="cms-input">
+                      <span>초기 재고</span>
+                      <input
+                        min="0"
+                        type="number"
+                        value={createDraft.quantity}
+                        onChange={(event) =>
+                          setCreateDraft((current) => ({
+                            ...current,
+                            quantity: Math.max(
+                              0,
+                              Number(event.target.value) || 0,
+                            ),
+                          }))
+                        }
+                      />
+                    </label>
+                  </div>
+                  <label className="cms-input">
+                    <span>제품총수량</span>
+                    <input
+                      min="0"
+                      type="number"
+                      value={createDraft.productTotalQuantity}
+                      onChange={(event) =>
+                        setCreateDraft((current) => ({
+                          ...current,
+                          productTotalQuantity: Math.max(
                             0,
                             Number(event.target.value) || 0,
                           ),
@@ -20568,44 +20613,45 @@ function CmsInventoryPage({
                       }
                     />
                   </label>
-                </div>
-                <label className="cms-input">
-                  <span>제품총수량</span>
-                  <input
-                    min="0"
-                    type="number"
-                    value={createDraft.productTotalQuantity}
-                    onChange={(event) =>
-                      setCreateDraft((current) => ({
-                        ...current,
-                        productTotalQuantity: Math.max(
-                          0,
-                          Number(event.target.value) || 0,
-                        ),
-                      }))
-                    }
-                  />
-                </label>
-                <label className="cms-input">
-                  <span>메모</span>
-                  <input
-                    value={createDraft.memo}
-                    onChange={(event) =>
-                      setCreateDraft((current) => ({
-                        ...current,
-                        memo: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
+                  <label className="cms-input">
+                    <span>메모</span>
+                    <input
+                      value={createDraft.memo}
+                      onChange={(event) =>
+                        setCreateDraft((current) => ({
+                          ...current,
+                          memo: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </CmsRecordSection>
+              </form>
+            )}
+            {sheetMode === "adjust" &&
+              sheetStock &&
+              (!isVirtualStock(sheetStock) || stockSheetTab === "quantity") && (
+                <footer className="cms-sheet-footer">
+                  <button
+                    className="cms-primary"
+                    type="button"
+                    onClick={onAdjust}
+                  >
+                    재고 조정 저장
+                  </button>
+                </footer>
+              )}
+            {sheetMode === "create" && (
+              <footer className="cms-sheet-footer">
                 <button
                   className="cms-primary"
                   disabled={!canCreateStock}
                   type="submit"
+                  form="cms-stock-create-form"
                 >
-                  생성 저장
+                  약품 생성
                 </button>
-              </form>
+              </footer>
             )}
           </aside>
         </div>
@@ -20691,7 +20737,7 @@ function CmsStockDecreaseHistoryPage({
   ];
   const pagination = usePagination(
     visibleRecords,
-    CMS_PAGE_SIZES.stockDecreases,
+    CMS_PAGE_SIZE,
     `${filter}|${records.length}|${query}|${pharmacyId}`,
   );
   const emptyMessage = !pharmacyId.trim()
@@ -20741,6 +20787,7 @@ function CmsStockDecreaseHistoryPage({
           <span className="search-icon" />
           <input
             placeholder="약품명 · 보험코드 · 처방전 검색"
+              aria-label="처방 검색"
             value={query}
             onChange={(event) => onQuery(event.target.value)}
           />
@@ -20898,7 +20945,7 @@ function CmsStockSnapshotDiffPage({
   );
   const pagination = usePagination(
     visibleRecords,
-    CMS_PAGE_SIZES.stockSnapshotDiffs,
+    CMS_PAGE_SIZE,
     `${records.length}|${query}|${pharmacyId}`,
   );
   const activeDetail =
@@ -21541,12 +21588,16 @@ function CmsInventoryShortagePage({
   );
   const recordPagination = usePagination(
     visibleRecords,
-    CMS_PAGE_SIZES.shortages,
+    CMS_PAGE_SIZE,
     `${listFilter}-${visibleRecords.length}`,
   );
   const activeDetail =
     detail?.deduction.id === selectedRecord?.id ? detail : null;
   const activeRecord = activeDetail?.deduction ?? selectedRecord;
+  const detailDialogRef = useCmsDialogFocus(
+    onBack,
+    !detailMode && Boolean(activeRecord),
+  );
   const shortageFilterItems: Array<{
     count: number;
     label: string;
@@ -21793,48 +21844,47 @@ function CmsInventoryShortagePage({
               tone="red"
             />
           </CmsKpiGrid>
-
-          <form
-            className="cms-prescription-list-controls cms-shortage-list-controls"
-            onSubmit={(event) => {
-              event.preventDefault();
-              onApplyFilters();
-            }}
-          >
-            <label className="cms-search">
-              <span className="search-icon" />
-              <input
-                placeholder="약품명 · 보험코드 · 처방전 검색"
-                value={query}
-                onChange={(event) => onQuery(event.target.value)}
-              />
-            </label>
-            <CmsDateRangeInline
-              endDate={endDate}
-              startDate={startDate}
-              onEndDate={onEndDate}
-              onStartDate={onStartDate}
-            />
-            <button className="cms-primary cms-toolbar-action" type="submit">
-              적용
-            </button>
-            {/* <span className={`cms-list-search-state is-${searchStatus}`}>
-              {prescriptionSearchStateText(searchStatus)}
-            </span> */}
-          </form>
-
-          <CmsSegmentFilter
-            columns={shortageFilterItems.length}
-            items={shortageFilterItems}
-            value={listFilter}
-            onChange={selectListFilter}
-          />
         </>
       )}
 
       <div className={`cms-shortage-layout ${detailMode ? "is-detail" : ""}`}>
         {!detailMode && (
           <div className="cms-table-card">
+            <CmsSegmentFilter
+              columns={shortageFilterItems.length}
+              items={shortageFilterItems}
+              value={listFilter}
+              onChange={selectListFilter}
+            />
+            <form
+              className="cms-prescription-list-controls cms-shortage-list-controls"
+              onSubmit={(event) => {
+                event.preventDefault();
+                onApplyFilters();
+              }}
+            >
+              <label className="cms-search">
+                <span className="search-icon" />
+                <input
+                  placeholder="약품명 · 보험코드 · 처방전 검색"
+                  aria-label="처방 검색"
+                  value={query}
+                  onChange={(event) => onQuery(event.target.value)}
+                />
+              </label>
+              <CmsDateRangeInline
+                endDate={endDate}
+                startDate={startDate}
+                onEndDate={onEndDate}
+                onStartDate={onStartDate}
+              />
+              <button className="cms-primary cms-toolbar-action" type="submit">
+                적용
+              </button>
+              {/* <span className={`cms-list-search-state is-${searchStatus}`}>
+              {prescriptionSearchStateText(searchStatus)}
+            </span> */}
+            </form>
             <div className="cms-table-scroll">
               <div className="cms-shortage-table">
                 <div className="cms-shortage-row cms-th">
@@ -21969,7 +22019,13 @@ function CmsInventoryShortagePage({
                 onClick={onBack}
               />
             )}
-            <aside className="cms-shortage-detail-card">
+            <aside
+              ref={detailDialogRef}
+              className="cms-shortage-detail-card"
+              role={detailMode ? undefined : "dialog"}
+              aria-modal={detailMode ? undefined : true}
+              aria-label="초과 처방 상세"
+            >
               {!activeRecord ? (
                 <p className="cms-empty">선택된 초과 처방 항목이 없습니다.</p>
               ) : (
@@ -21978,65 +22034,71 @@ function CmsInventoryShortagePage({
                     {!detailMode && (
                       <button
                         className="cms-sheet-close-inline"
+                        aria-label="닫기"
                         type="button"
                         onClick={onBack}
                       >
-                        닫기
+                        <X size={18} strokeWidth={1.7} aria-hidden="true" />
                       </button>
                     )}
+                    <strong>{activeRecord.drugName}</strong>
+                    <em>
+                      {activeRecord.createdAt} · {activeRecord.prescriptionCode}
+                    </em>
                     <span
                       className={`cms-badge ${shortageStatusBadgeClass(activeRecord.shortageStatus)}`}
                     >
                       {shortageStatusText(activeRecord.shortageStatus)}
                     </span>
-                    <strong>{activeRecord.drugName}</strong>
-                    <em>
-                      {activeRecord.createdAt} · {activeRecord.prescriptionCode}
-                    </em>
                   </div>
-                  <div className="cms-prescription-paper">
-                    <div className="cms-prescription-paper-head">
-                      <div>
-                        <span>처방전</span>
-                        <strong>{activeRecord.prescriptionCode}</strong>
+                  <CmsRecordSection
+                    title="처방과 재고 반영"
+                    description="처방 수량과 실제 차감·부족 수량을 함께 확인하세요."
+                  >
+                    <div className="cms-prescription-paper">
+                      <div className="cms-prescription-paper-head">
+                        <div>
+                          <span>처방전</span>
+                          <strong>{activeRecord.prescriptionCode}</strong>
+                        </div>
+                        <b>{activeRecord.lineNo}번 항목</b>
                       </div>
-                      <b>{activeRecord.lineNo}번 항목</b>
+                      <div className="cms-prescription-paper-meta">
+                        <span>
+                          처방일시
+                          <b>
+                            {activeDetail?.capturedAt ?? activeRecord.createdAt}
+                          </b>
+                        </span>
+                        <span>
+                          보험코드
+                          <b>{activeRecord.insuranceCode}</b>
+                        </span>
+                      </div>
+                      <div className="cms-prescription-quantity-strip">
+                        <div>
+                          <span>처방 수량</span>
+                          <strong>{activeRecord.totalQuantity}개</strong>
+                        </div>
+                        <div>
+                          <span>실제 차감</span>
+                          <strong>{activeRecord.deductedQuantity}개</strong>
+                        </div>
+                        <div className="is-shortage">
+                          <span>부족 수량</span>
+                          <strong>{activeRecord.shortageQuantity}개</strong>
+                        </div>
+                        <div>
+                          <span>화면상 재고</span>
+                          <strong>
+                            {activeRecord.displayAfter ??
+                              -activeRecord.shortageQuantity}
+                            개
+                          </strong>
+                        </div>
+                      </div>
                     </div>
-                    <div className="cms-prescription-paper-meta">
-                      <span>
-                        처방일시
-                        <b>
-                          {activeDetail?.capturedAt ?? activeRecord.createdAt}
-                        </b>
-                      </span>
-                      <span>
-                        보험코드
-                        <b>{activeRecord.insuranceCode}</b>
-                      </span>
-                    </div>
-                    <div className="cms-prescription-quantity-strip">
-                      <div>
-                        <span>처방 수량</span>
-                        <strong>{activeRecord.totalQuantity}개</strong>
-                      </div>
-                      <div>
-                        <span>실제 차감</span>
-                        <strong>{activeRecord.deductedQuantity}개</strong>
-                      </div>
-                      <div className="is-shortage">
-                        <span>부족 수량</span>
-                        <strong>{activeRecord.shortageQuantity}개</strong>
-                      </div>
-                      <div>
-                        <span>화면상 재고</span>
-                        <strong>
-                          {activeRecord.displayAfter ??
-                            -activeRecord.shortageQuantity}
-                          개
-                        </strong>
-                      </div>
-                    </div>
-                  </div>
+                  </CmsRecordSection>
                   {arrivalAvailable && (
                     <section className="cms-arrival-reconcile-card">
                       <div>
@@ -22086,51 +22148,56 @@ function CmsInventoryShortagePage({
                       </em>
                     </div>
                   ) : (
-                    <div className="cms-shortage-actions">
-                      <button
-                        className={
-                          activeRecord.shortageStatus === "OPEN" ||
-                          !activeRecord.shortageStatus
-                            ? "is-active"
-                            : ""
-                        }
-                        type="button"
-                        onClick={() => onShortageStatus(activeRecord, "OPEN")}
-                      >
-                        주문 필요
-                      </button>
-                      <button
-                        className={
-                          activeRecord.shortageStatus === "ORDERED"
-                            ? "is-active"
-                            : ""
-                        }
-                        type="button"
-                        onClick={() =>
-                          onShortageStatus(activeRecord, "ORDERED")
-                        }
-                      >
-                        주문 완료
-                      </button>
-                      <button
-                        className={
-                          isHoldShortageStatus(activeRecord.shortageStatus)
-                            ? "is-active"
-                            : ""
-                        }
-                        type="button"
-                        onClick={() => onShortageStatus(activeRecord, "HOLD")}
-                      >
-                        보류
-                      </button>
-                      <button
-                        className="is-substitute"
-                        type="button"
-                        onClick={() => openSubstituteModal(activeRecord)}
-                      >
-                        대체 약품 처리
-                      </button>
-                    </div>
+                    <CmsRecordSection
+                      title="처리 상태"
+                      description="주문 상태 변경은 재고 수량에 영향을 주지 않습니다. 대체 처리는 별도 확인 후 진행합니다."
+                    >
+                      <div className="cms-shortage-actions">
+                        <button
+                          className={
+                            activeRecord.shortageStatus === "OPEN" ||
+                            !activeRecord.shortageStatus
+                              ? "is-active"
+                              : ""
+                          }
+                          type="button"
+                          onClick={() => onShortageStatus(activeRecord, "OPEN")}
+                        >
+                          주문 필요
+                        </button>
+                        <button
+                          className={
+                            activeRecord.shortageStatus === "ORDERED"
+                              ? "is-active"
+                              : ""
+                          }
+                          type="button"
+                          onClick={() =>
+                            onShortageStatus(activeRecord, "ORDERED")
+                          }
+                        >
+                          주문 완료
+                        </button>
+                        <button
+                          className={
+                            isHoldShortageStatus(activeRecord.shortageStatus)
+                              ? "is-active"
+                              : ""
+                          }
+                          type="button"
+                          onClick={() => onShortageStatus(activeRecord, "HOLD")}
+                        >
+                          보류
+                        </button>
+                        <button
+                          className="is-substitute"
+                          type="button"
+                          onClick={() => openSubstituteModal(activeRecord)}
+                        >
+                          대체 약품 처리
+                        </button>
+                      </div>
+                    </CmsRecordSection>
                   )}
                   <div className="cms-divider" />
                   <div className="cms-prescription-full-paper">
@@ -22342,15 +22409,25 @@ function CmsInventoryShortagePage({
             <div className="cms-resolution-confirm-card is-stock">
               <span>아래 내용으로 실제 재고를 차감합니다.</span>
               <strong>{activeRecord.drugName}</strong>
-              <em>
-                {currency(arrivalQuantity)}개 차감 · 현재{" "}
-                {currency(arrivalStockQuantity)}개 → 처리 후{" "}
-                {currency(arrivalAfterStock)}개
-              </em>
+
               <em>
                 처리 후 남은 초과 처방: {currency(arrivalRemainingShortage)}개
               </em>
             </div>
+            <CmsRecordMetrics
+              items={[
+                {
+                  label: "현재 재고",
+                  value: `${currency(arrivalStockQuantity)}개`,
+                },
+                { label: "차감 수량", value: `${currency(arrivalQuantity)}개` },
+                {
+                  label: "처리 후 재고",
+                  value: `${currency(arrivalAfterStock)}개`,
+                  tone: "blue",
+                },
+              ]}
+            />
             <p>
               확인을 누르면 재고가 즉시 감소하고 처리 계정과 시각이 차감 이력에
               기록됩니다. 처방전과 실제 조제 여부를 확인했습니까?
@@ -22360,6 +22437,18 @@ function CmsInventoryShortagePage({
       )}
       {substituteModalOpen && activeRecord && (
         <CmsModal
+          footer={
+            <div className="cms-connect-confirm-bar">
+              <button
+                className="cms-primary"
+                type="button"
+                disabled={!canSubstitute}
+                onClick={() => setSubstituteConfirmOpen(true)}
+              >
+                대체 처리 확인
+              </button>
+            </div>
+          }
           title="대체 약품 처리"
           subtitle={activeRecord.drugName}
           onClose={() => {
@@ -22437,16 +22526,6 @@ function CmsInventoryShortagePage({
                   )}
                 </div>
               )}
-              <div className="cms-connect-confirm-bar">
-                <button
-                  className="cms-primary"
-                  type="button"
-                  disabled={!canSubstitute}
-                  onClick={() => setSubstituteConfirmOpen(true)}
-                >
-                  대체 처리 확인
-                </button>
-              </div>
             </section>
           </div>
         </CmsModal>
@@ -22524,33 +22603,7 @@ function CmsInventoryShortagePage({
       )}
       {substituteConfirmOpen && activeRecord && selectedSubstituteStock && (
         <CmsModal
-          title="대체 약품 차감 확인"
-          subtitle={activeRecord.drugName}
-          variant="confirm"
-          onClose={() => {
-            if (!substituteSubmitting) setSubstituteConfirmOpen(false);
-          }}
-        >
-          <div className="cms-resolution-confirm">
-            <div className="cms-resolution-confirm-card is-stock">
-              <span>아래 약품 재고를 차감합니다.</span>
-              <strong>{selectedSubstituteStock.name}</strong>
-              <em>
-                {currency(substituteQuantity)}개 차감 · 현재{" "}
-                {currency(selectedSubstituteStock.quantity)}개 → 처리 후{" "}
-                {currency(substituteAfterQuantity)}개
-              </em>
-              {substituteMakesNegative && (
-                <em className="is-danger-text">
-                  처리 후 {currency(Math.abs(substituteAfterQuantity))}개 부족
-                  상태가 되며, 이후 주문 필요 재고로 확인해야 합니다.
-                </em>
-              )}
-            </div>
-            <p>
-              확인 시 초과 처방 상태가 대체 처리로 바뀌고, 선택한 대체 약품
-              재고가 부족 수량 전체만큼 감소합니다.
-            </p>
+          footer={
             <div className="cms-confirm-actions">
               <button
                 className="cms-confirm-button"
@@ -22569,6 +22622,47 @@ function CmsInventoryShortagePage({
                 {substituteSubmitting ? "처리 중" : "대체 처리"}
               </button>
             </div>
+          }
+          title="대체 약품 차감 확인"
+          subtitle={activeRecord.drugName}
+          variant="confirm"
+          onClose={() => {
+            if (!substituteSubmitting) setSubstituteConfirmOpen(false);
+          }}
+        >
+          <div className="cms-resolution-confirm">
+            <div className="cms-resolution-confirm-card is-stock">
+              <span>아래 약품 재고를 차감합니다.</span>
+              <strong>{selectedSubstituteStock.name}</strong>
+
+              {substituteMakesNegative && (
+                <em className="is-danger-text">
+                  처리 후 {currency(Math.abs(substituteAfterQuantity))}개 부족
+                  상태가 되며, 이후 주문 필요 재고로 확인해야 합니다.
+                </em>
+              )}
+            </div>
+            <CmsRecordMetrics
+              items={[
+                {
+                  label: "현재 재고",
+                  value: `${currency(selectedSubstituteStock.quantity)}개`,
+                },
+                {
+                  label: "차감 수량",
+                  value: `${currency(substituteQuantity)}개`,
+                },
+                {
+                  label: "처리 후 재고",
+                  value: `${currency(substituteAfterQuantity)}개`,
+                  tone: substituteMakesNegative ? "red" : "blue",
+                },
+              ]}
+            />
+            <p>
+              확인 시 초과 처방 상태가 대체 처리로 바뀌고, 선택한 대체 약품
+              재고가 부족 수량 전체만큼 감소합니다.
+            </p>
           </div>
         </CmsModal>
       )}
@@ -22607,6 +22701,7 @@ function CmsReturnReviewPage({
   onStatus: (record: CmsReturnReview, status: CmsReturnReviewStatus) => void;
 }) {
   const [listFilter, setListFilter] = useState<CmsReturnReviewFilter>("OPEN");
+  const [listQuery, setListQuery] = useState("");
   const [includeHoldRecords, setIncludeHoldRecords] = useState(false);
   const [resolveStockId, setResolveStockId] = useState("");
   const [resolveQuantity, setResolveQuantity] = useState(1);
@@ -22625,7 +22720,15 @@ function CmsReturnReviewPage({
   const cancelledRecords = records.filter(
     (record) => record.status === "CANCELLED",
   );
+  const normalizedListQuery = normalizeSearchText(listQuery);
   const visibleRecords = records.filter((record) => {
+    if (
+      normalizedListQuery &&
+      !normalizeSearchText(
+        `${record.drugName} ${record.insuranceCode} ${record.pc} ${record.sn}`,
+      ).includes(normalizedListQuery)
+    )
+      return false;
     if (listFilter === "RESOLVED") return record.status === "RESOLVED";
     if (listFilter === "HISTORY") return false;
     return (
@@ -22635,18 +22738,22 @@ function CmsReturnReviewPage({
   });
   const recordPagination = usePagination(
     visibleRecords,
-    CMS_PAGE_SIZES.shortages,
-    `${listFilter}-${includeHoldRecords}-${visibleRecords.length}`,
+    CMS_PAGE_SIZE,
+    `${listFilter}-${includeHoldRecords}-${normalizedListQuery}-${visibleRecords.length}`,
   );
   const historyPagination = usePagination(
     histories,
-    CMS_PAGE_SIZES.shortages,
+    CMS_PAGE_SIZE,
     `${histories.length}-${histories.map((history) => `${history.id}:${history.cancelled}`).join("|")}`,
   );
   const cancelHistoryTarget = histories.find(
     (history) => history.id === cancelHistoryId,
   );
   const activeRecord = selectedRecord;
+  const detailDialogRef = useCmsDialogFocus(
+    onBack,
+    !detailMode && Boolean(activeRecord),
+  );
   const expectedWholesalers = returnReviewWholesalerCandidates(
     activeRecord?.sellerCandidateSummary ?? "",
   );
@@ -22713,8 +22820,9 @@ function CmsReturnReviewPage({
     { count: resolvedRecords.length, label: "처리 완료", value: "RESOLVED" },
     { count: histories.length, label: "반품 처리 이력", value: "HISTORY" },
   ];
-  const emptyMessage =
-    listFilter === "RESOLVED"
+  const emptyMessage = normalizedListQuery
+    ? "검색 조건에 맞는 반품이 없습니다. 검색어를 바꿔 주세요."
+    : listFilter === "RESOLVED"
       ? "처리 완료된 반품 확인 항목이 없습니다."
       : includeHoldRecords
         ? "확인 필요 또는 보류된 반품 항목이 없습니다."
@@ -22846,19 +22954,32 @@ function CmsReturnReviewPage({
               value={listFilter}
               onChange={selectListFilter}
             />
-            {listFilter === "OPEN" && (
-              <label className="cms-check cms-return-hold-toggle">
-                <input
-                  type="checkbox"
-                  checked={includeHoldRecords}
-                  onChange={(event) =>
-                    setIncludeHoldRecords(event.target.checked)
-                  }
-                />
-                보류도 보기
-                <span>{holdRecords.length}건</span>
-              </label>
-            )}
+            <div className="cms-toolbar">
+              {listFilter !== "HISTORY" && (
+                <label className="cms-search">
+                  <span className="search-icon" />
+                  <input
+                    aria-label="반품 확인 검색"
+                    placeholder="약품명 · 보험코드 · PC · SN 검색"
+                    value={listQuery}
+                    onChange={(event) => setListQuery(event.target.value)}
+                  />
+                </label>
+              )}
+              {listFilter === "OPEN" && (
+                <label className="cms-check cms-return-hold-toggle">
+                  <input
+                    type="checkbox"
+                    checked={includeHoldRecords}
+                    onChange={(event) =>
+                      setIncludeHoldRecords(event.target.checked)
+                    }
+                  />
+                  보류도 보기
+                  <span>{holdRecords.length}건</span>
+                </label>
+              )}
+            </div>
           </div>
         </>
       )}
@@ -22947,7 +23068,13 @@ function CmsReturnReviewPage({
                 onClick={onBack}
               />
             )}
-            <aside className="cms-shortage-detail-card">
+            <aside
+              ref={detailDialogRef}
+              className="cms-shortage-detail-card"
+              role={detailMode ? undefined : "dialog"}
+              aria-modal={detailMode ? undefined : true}
+              aria-label="반품 확인 상세"
+            >
               {!activeRecord ? (
                 <p className="cms-empty">선택된 반품 확인 항목이 없습니다.</p>
               ) : (
@@ -22956,12 +23083,18 @@ function CmsReturnReviewPage({
                     {!detailMode && (
                       <button
                         className="cms-sheet-close-inline"
+                        aria-label="닫기"
                         type="button"
                         onClick={onBack}
                       >
-                        닫기
+                        <X size={18} strokeWidth={1.7} aria-hidden="true" />
                       </button>
                     )}
+                    <strong>{activeRecord.drugName}</strong>
+                    <em>
+                      {activeRecord.createdAt} · 보험코드{" "}
+                      {activeRecord.insuranceCode || "미기록"}
+                    </em>
                     <span
                       className={`cms-badge ${returnReviewStatusBadgeClass(
                         activeRecord.status,
@@ -22969,53 +23102,33 @@ function CmsReturnReviewPage({
                     >
                       {returnReviewStatusText(activeRecord.status)}
                     </span>
-                    <strong>{activeRecord.drugName}</strong>
-                    <em>{activeRecord.createdAt}</em>
                   </div>
-                  <div className="cms-prescription-paper">
-                    <div className="cms-prescription-paper-head">
-                      <div>
-                        <span>스캔 코드</span>
-                        <strong>{activeRecord.pc}</strong>
-                      </div>
-                      <b>{activeRecord.sn || "SN 없음"}</b>
-                    </div>
-                    <div className="cms-prescription-paper-meta">
-                      <span>
-                        보험코드
-                        <b>{activeRecord.insuranceCode || "없음"}</b>
-                      </span>
-                      <span>
-                        LOT / EXP
-                        <b>
-                          {activeRecord.lot || "LOT 없음"} ·{" "}
-                          {activeRecord.exp || "EXP 없음"}
-                        </b>
-                      </span>
-                    </div>
-                    {/* <div className="cms-prescription-quantity-strip">
-                  <div>
-                    <span>앱 판단</span>
-                    <strong>
-                      {activeRecord.matchType === "ESTIMATED"
-                        ? "구매 후보"
-                        : "후보 없음"}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>후보 수</span>
-                    <strong>{activeRecord.sellerCandidateCount}건</strong>
-                  </div>
-                  <div>
-                    <span>요청 수량</span>
-                    <strong>
-                      {activeRecord.requestedQuantity > 0
-                        ? `${activeRecord.requestedQuantity}개`
-                        : "-"}
-                    </strong>
-                  </div>
-                </div> */}
-                  </div>
+                  {activeRecord.requestedQuantity > 0 && (
+                    <p className="cms-record-request-note">
+                      요청 수량{" "}
+                      <strong>
+                        {currency(activeRecord.requestedQuantity)}개
+                      </strong>
+                    </p>
+                  )}
+                  <CmsRecordSection
+                    title="상품 추적 정보"
+                    description="스캔한 상품과 일련번호, 제조 정보를 확인하세요."
+                  >
+                    <dl className="cms-record-metadata">
+                      {[
+                        ["PC · 상품코드", activeRecord.pc],
+                        ["SN · 일련번호", activeRecord.sn],
+                        ["LOT · 제조번호", activeRecord.lot],
+                        ["유효기간", activeRecord.exp],
+                      ].map(([label, value]) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>{value || "미기록"}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </CmsRecordSection>
 
                   {expectedWholesalers.length > 0 && (
                     <div className="cms-prescription-full-paper cms-expected-wholesalers">
@@ -23038,96 +23151,149 @@ function CmsReturnReviewPage({
 
                   {activeRecord.status === "RESOLVED" ||
                   activeRecord.status === "CANCELLED" ? (
-                    <div className="cms-prescription-paper">
-                      <div className="cms-prescription-paper-head">
-                        <div>
-                          <span>처리 재고</span>
-                          <strong>{activeRecord.stockName ?? "-"}</strong>
+                    <CmsRecordSection title="반품 처리 결과">
+                      <CmsRecordMetrics
+                        items={[
+                          {
+                            label: "반품 수량",
+                            value: `${currency(activeRecord.returnQuantity)}개`,
+                            tone: "blue",
+                          },
+                          {
+                            label: "처리 전 재고",
+                            value: `${currency(activeRecord.stockBefore ?? 0)}개`,
+                          },
+                          {
+                            label: "처리 후 재고",
+                            value: `${currency(activeRecord.stockAfter ?? 0)}개`,
+                          },
+                        ]}
+                      />
+                      <div className="cms-prescription-paper">
+                        <div className="cms-prescription-paper-head">
+                          <div>
+                            <span>처리 재고</span>
+                            <strong>{activeRecord.stockName ?? "-"}</strong>
+                          </div>
+                          <b>
+                            {activeRecord.returnQuantity}개{" "}
+                            {activeRecord.status === "CANCELLED"
+                              ? "반품 취소"
+                              : "반품"}
+                          </b>
                         </div>
-                        <b>
-                          {activeRecord.returnQuantity}개{" "}
-                          {activeRecord.status === "CANCELLED"
-                            ? "반품 취소"
-                            : "반품"}
-                        </b>
+                        <div className="cms-prescription-paper-meta">
+                          <span>
+                            처리 전<b>{activeRecord.stockBefore ?? 0}개</b>
+                          </span>
+                          <span>
+                            처리 후<b>{activeRecord.stockAfter ?? 0}개</b>
+                          </span>
+                        </div>
                       </div>
-                      <div className="cms-prescription-paper-meta">
-                        <span>
-                          처리 전<b>{activeRecord.stockBefore ?? 0}개</b>
-                        </span>
-                        <span>
-                          처리 후<b>{activeRecord.stockAfter ?? 0}개</b>
-                        </span>
-                      </div>
-                    </div>
+                    </CmsRecordSection>
                   ) : (
                     <>
-                      <div className="cms-detail-section">
-                        <strong>재고 감소 처리</strong>
-                        <div className="cms-stock-candidate-picker cms-return-stock-picker">
-                          <div className="cms-candidate-hint">
-                            <strong>추천 재고</strong>
-                            <span>
-                              보험코드와 약품명 기준으로 먼저 좁혔습니다.
-                            </span>
-                          </div>
-                          <div className="cms-stock-candidate-list">
-                            {recommendedStocks.map((stock) => {
-                              const exactCode =
-                                Boolean(activeRecord.insuranceCode) &&
-                                stock.insuranceCode ===
-                                  activeRecord.insuranceCode;
-                              return (
-                                <button
-                                  className={`cms-stock-candidate ${
-                                    resolveStockId === stock.id
-                                      ? "is-selected"
-                                      : ""
-                                  }`}
-                                  key={stock.id}
-                                  type="button"
-                                  onClick={() => {
-                                    selectReturnStock(stock);
-                                  }}
-                                >
-                                  <span>
-                                    {exactCode ? "보험코드 일치" : "이름 후보"}
-                                  </span>
-                                  <strong>{stock.name}</strong>
-                                  <em>
-                                    {formatInsuranceCodeForDisplay(
-                                      stock.insuranceCode,
-                                    )}
-                                  </em>
-                                  <b>{stock.quantity}개</b>
-                                </button>
-                              );
-                            })}
-                            {recommendedStocks.length === 0 && (
-                              <p className="cms-empty">추천 재고가 없습니다.</p>
-                            )}
-                            <button
-                              className="cms-stock-candidate is-other"
-                              type="button"
-                              onClick={openOtherStockSearch}
-                            >
-                              <span>그 외</span>
-                              <strong>다른 재고에서 찾기</strong>
-                              <em>약품명 또는 보험코드로 검색</em>
-                              <b>검색</b>
-                            </button>
-                          </div>
-
-                          {selectedStock && (
+                      <CmsRecordSection
+                        title="반품할 재고 선택"
+                        description="추천 재고를 확인하거나 다른 재고를 검색하세요."
+                      >
+                        <div className="cms-detail-section">
+                          <div className="cms-stock-candidate-picker cms-return-stock-picker">
                             <div className="cms-candidate-hint">
-                              <strong>선택 재고</strong>
+                              <strong>추천 재고</strong>
                               <span>
-                                {selectedStock.name} · {selectedStock.quantity}
-                                개
+                                보험코드와 약품명 기준으로 먼저 좁혔습니다.
                               </span>
                             </div>
-                          )}
+                            <div className="cms-stock-candidate-list">
+                              {recommendedStocks.map((stock) => {
+                                const exactCode =
+                                  Boolean(activeRecord.insuranceCode) &&
+                                  stock.insuranceCode ===
+                                    activeRecord.insuranceCode;
+                                return (
+                                  <button
+                                    className={`cms-stock-candidate ${
+                                      resolveStockId === stock.id
+                                        ? "is-selected"
+                                        : ""
+                                    }`}
+                                    key={stock.id}
+                                    type="button"
+                                    onClick={() => {
+                                      selectReturnStock(stock);
+                                    }}
+                                  >
+                                    <span>
+                                      {exactCode
+                                        ? "보험코드 일치"
+                                        : "이름 후보"}
+                                    </span>
+                                    <strong>{stock.name}</strong>
+                                    <em>
+                                      {formatInsuranceCodeForDisplay(
+                                        stock.insuranceCode,
+                                      )}
+                                    </em>
+                                    <b>{stock.quantity}개</b>
+                                  </button>
+                                );
+                              })}
+                              {recommendedStocks.length === 0 && (
+                                <p className="cms-empty">
+                                  추천 재고가 없습니다.
+                                </p>
+                              )}
+                              <button
+                                className="cms-stock-candidate is-other"
+                                type="button"
+                                onClick={openOtherStockSearch}
+                              >
+                                <span>그 외</span>
+                                <strong>다른 재고에서 찾기</strong>
+                                <em>약품명 또는 보험코드로 검색</em>
+                                <b>검색</b>
+                              </button>
+                            </div>
+
+                            {selectedStock && (
+                              <div className="cms-candidate-hint">
+                                <strong>선택 재고</strong>
+                                <span>
+                                  {selectedStock.name} ·{" "}
+                                  {selectedStock.quantity}개
+                                </span>
+                              </div>
+                            )}
+                          </div>
                         </div>
+                      </CmsRecordSection>
+                      <CmsRecordSection
+                        title="반품 수량"
+                        description="선택한 재고에서 감소할 수량을 확인하세요."
+                      >
+                        {selectedStock && (
+                          <CmsRecordMetrics
+                            items={[
+                              {
+                                label: "현재 재고",
+                                value: `${currency(selectedStock.quantity)}개`,
+                              },
+                              {
+                                label: "반품 수량",
+                                value: `${currency(resolveQuantity)}개`,
+                              },
+                              {
+                                label: "처리 후 예상",
+                                value: `${currency(selectedStock.quantity - resolveQuantity)}개`,
+                                tone: resolveQuantityExceedsStock
+                                  ? "red"
+                                  : "blue",
+                              },
+                            ]}
+                          />
+                        )}
                         <label className="cms-field">
                           <span>반품 수량</span>
                           <input
@@ -23156,7 +23322,7 @@ function CmsReturnReviewPage({
                             </small>
                           )}
                         </label>
-                      </div>
+                      </CmsRecordSection>
                       <div className="cms-return-action-panel">
                         <div className="cms-return-status-note">
                           <span>현재 상태</span>
@@ -23281,7 +23447,6 @@ function CmsReturnReviewPage({
             <label className="cms-input">
               <span>약품명 또는 보험코드</span>
               <input
-                autoFocus
                 value={otherStockQuery}
                 onChange={(event) => setOtherStockQuery(event.target.value)}
                 placeholder="2글자 이상 입력"
@@ -23324,6 +23489,27 @@ function CmsReturnReviewPage({
 
       {confirmAction && activeRecord && (
         <CmsModal
+          footer={
+            <div className="cms-confirm-actions">
+              <button
+                className="cms-confirm-button"
+                type="button"
+                onClick={() => setConfirmAction("")}
+              >
+                취소
+              </button>
+              <button
+                className={`cms-confirm-button ${
+                  confirmAction === "HOLD" ? "is-danger" : "is-primary"
+                }`}
+                disabled={confirmAction === "HOLD" ? !canHold : !canResolve}
+                type="button"
+                onClick={confirmReturnAction}
+              >
+                {confirmAction === "HOLD" ? "보류 처리" : "감소 처리"}
+              </button>
+            </div>
+          }
           title={
             confirmAction === "HOLD" ? "보류 처리 확인" : "재고 감소 처리 확인"
           }
@@ -23347,11 +23533,6 @@ function CmsReturnReviewPage({
                 <>
                   <span>아래 재고에서 반품 수량을 감소 처리합니다.</span>
                   <strong>{selectedStock.name}</strong>
-                  <em>
-                    현재 {currency(maxQuantity)}개 → 처리 후{" "}
-                    {currency(stockAfterReturn)}개
-                  </em>
-                  <em>감소 수량: {currency(resolveQuantity)}개</em>
                 </>
               ) : (
                 <>
@@ -23361,62 +23542,34 @@ function CmsReturnReviewPage({
                 </>
               )}
             </div>
+            {confirmAction !== "HOLD" && selectedStock && (
+              <CmsRecordMetrics
+                items={[
+                  { label: "현재 재고", value: `${currency(maxQuantity)}개` },
+                  {
+                    label: "반품 수량",
+                    value: `${currency(resolveQuantity)}개`,
+                  },
+                  {
+                    label: "처리 후 재고",
+                    value: `${currency(stockAfterReturn)}개`,
+                    tone: "blue",
+                  },
+                ]}
+              />
+            )}
             <p>
               {confirmAction === "HOLD"
                 ? "확인 시 재고 수량은 변경되지 않고 상태만 보류로 변경됩니다."
                 : "확인 시 선택한 재고 수량이 감소되고 이 항목은 처리 완료 상태가 됩니다."}
             </p>
-            <div className="cms-confirm-actions">
-              <button
-                className="cms-confirm-button"
-                type="button"
-                onClick={() => setConfirmAction("")}
-              >
-                취소
-              </button>
-              <button
-                className={`cms-confirm-button ${
-                  confirmAction === "HOLD" ? "is-danger" : "is-primary"
-                }`}
-                disabled={confirmAction === "HOLD" ? !canHold : !canResolve}
-                type="button"
-                onClick={confirmReturnAction}
-              >
-                {confirmAction === "HOLD" ? "보류 처리" : "감소 처리"}
-              </button>
-            </div>
           </div>
         </CmsModal>
       )}
 
       {cancelHistoryTarget && (
         <CmsModal
-          title="반품 취소 확인"
-          subtitle={cancelHistoryTarget.drugName}
-          variant="confirm"
-          onClose={() => setCancelHistoryId("")}
-        >
-          <div className="cms-resolution-confirm">
-            <div className="cms-resolution-confirm-card is-stock">
-              <span>아래 반품 이력의 재고 감소를 취소합니다.</span>
-              <strong>{cancelHistoryTarget.drugName}</strong>
-              <em>
-                처리 수량: {currency(cancelHistoryTarget.returnQuantity)}개
-              </em>
-              <em>
-                현재 이력 기준 {currency(cancelHistoryTarget.afterQuantity)}개 →
-                취소 후{" "}
-                {currency(
-                  cancelHistoryTarget.afterQuantity +
-                    cancelHistoryTarget.returnQuantity,
-                )}
-                개
-              </em>
-            </div>
-            <p>
-              확인 시 재고 수량이 원복되고, 이 반품 이력은 취소됨으로
-              표시됩니다.
-            </p>
+          footer={
             <div className="cms-confirm-actions">
               <button
                 className="cms-confirm-button"
@@ -23434,6 +23587,38 @@ function CmsReturnReviewPage({
                 반품 취소
               </button>
             </div>
+          }
+          title="반품 취소 확인"
+          subtitle={cancelHistoryTarget.drugName}
+          variant="confirm"
+          onClose={() => setCancelHistoryId("")}
+        >
+          <div className="cms-resolution-confirm">
+            <div className="cms-resolution-confirm-card is-stock">
+              <span>아래 반품 이력의 재고 감소를 취소합니다.</span>
+              <strong>{cancelHistoryTarget.drugName}</strong>
+            </div>
+            <CmsRecordMetrics
+              items={[
+                {
+                  label: "이력상 재고",
+                  value: `${currency(cancelHistoryTarget.afterQuantity)}개`,
+                },
+                {
+                  label: "복원 수량",
+                  value: `${currency(cancelHistoryTarget.returnQuantity)}개`,
+                },
+                {
+                  label: "취소 후 재고",
+                  value: `${currency(cancelHistoryTarget.afterQuantity + cancelHistoryTarget.returnQuantity)}개`,
+                  tone: "blue",
+                },
+              ]}
+            />
+            <p>
+              확인 시 재고 수량이 원복되고, 이 반품 이력은 취소됨으로
+              표시됩니다.
+            </p>
           </div>
         </CmsModal>
       )}
@@ -23489,7 +23674,7 @@ function CmsWholesalerPage({
 
   const wholesalerPagination = usePagination(
     wholesalers,
-    CMS_PAGE_SIZES.wholesaler,
+    CMS_PAGE_SIZE,
     normalizedQuery,
   );
 
@@ -23512,10 +23697,11 @@ function CmsWholesalerPage({
   return (
     <section className="cms-content cms-list-page cms-wholesaler-page">
       <div className="cms-table-card">
+        <CmsListHeading title="도매처 목록" count={wholesalers.length} />
         <div className="cms-toolbar">
           <div className="cms-pills">
             <span>검색 결과 {wholesalers.length}</span>
-            <span>{canSearch ? "keyword 적용" : "2글자 이상 필요"}</span>
+            <span>{canSearch ? "검색 결과" : "검색어 2글자 이상"}</span>
           </div>
           <label className="cms-search">
             <span className="search-icon" />
@@ -23578,11 +23764,25 @@ function CmsWholesalerPage({
       </div>
       {sheetMode === "create" && (
         <CmsSheet
+          footer={
+            <button
+              className="cms-primary"
+              type="submit"
+              form="cms-wholesaler-create-form"
+              disabled={!newName.trim()}
+            >
+              새 도매처 등록
+            </button>
+          }
           title="도매처 등록"
           subtitle="약국별 도매처"
           onClose={() => setSheetMode(null)}
         >
-          <form className="cms-sheet-body" onSubmit={submitCreate}>
+          <form
+            id="cms-wholesaler-create-form"
+            className="cms-sheet-body"
+            onSubmit={submitCreate}
+          >
             <label className="cms-input">
               <span>도매처명</span>
               <input
@@ -23590,23 +23790,30 @@ function CmsWholesalerPage({
                 onChange={(event) => onNewName(event.target.value)}
               />
             </label>
-            <button
-              className="cms-primary"
-              type="submit"
-              disabled={!newName.trim()}
-            >
-              새 도매처 등록
-            </button>
           </form>
         </CmsSheet>
       )}
       {sheetMode === "edit" && selectedWholesaler && (
         <CmsSheet
+          footer={
+            <button
+              className="cms-primary"
+              type="submit"
+              form="cms-wholesaler-edit-form"
+              disabled={!editingName.trim()}
+            >
+              수정 저장
+            </button>
+          }
           title="도매처 수정"
           subtitle={selectedWholesaler.name}
           onClose={() => setSheetMode(null)}
         >
-          <form className="cms-sheet-body" onSubmit={submitEdit}>
+          <form
+            id="cms-wholesaler-edit-form"
+            className="cms-sheet-body"
+            onSubmit={submitEdit}
+          >
             <CmsField label="현재 구분" value={selectedWholesaler.meta} />
             <label className="cms-input">
               <span>도매처명</span>
@@ -23615,13 +23822,6 @@ function CmsWholesalerPage({
                 onChange={(event) => onEditingName(event.target.value)}
               />
             </label>
-            <button
-              className="cms-primary"
-              type="submit"
-              disabled={!editingName.trim()}
-            >
-              수정 저장
-            </button>
           </form>
         </CmsSheet>
       )}
@@ -23683,7 +23883,7 @@ function CmsPrescriptionSummaryPage({
   );
   const pagination = usePagination(
     visibleRecords,
-    CMS_PAGE_SIZES.prescriptions,
+    CMS_PAGE_SIZE,
     `${filter}|${visibleRecords.length}`,
   );
   const activePrescription =
@@ -23746,48 +23946,43 @@ function CmsPrescriptionSummaryPage({
         />
       </CmsKpiGrid>
 
-      <form
-        className="cms-prescription-list-controls"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onApplyFilters();
-        }}
-      >
-        <label className="cms-search">
-          <span className="search-icon" />
-          <input
-            placeholder="약품명 · 보험코드 · 처방전 검색"
-            value={query}
-            onChange={(event) => onQuery(event.target.value)}
-          />
-        </label>
-        <CmsDateRangeInline
-          endDate={endDate}
-          startDate={startDate}
-          onEndDate={onEndDate}
-          onStartDate={onStartDate}
-        />
-        <button className="cms-primary cms-toolbar-action" type="submit">
-          적용
-        </button>
-      </form>
-
       <div className="cms-table-card prescription-table-card">
-        <div className="cms-toolbar">
-          <div className="cms-pills prescription-filters">
-            {filterItems.map(([value, label, count]) => (
-              <button
-                className={filter === value ? "is-active" : ""}
-                key={value}
-                type="button"
-                onClick={() => onFilter(value)}
-              >
-                {label}
-                <b>{count}</b>
-              </button>
-            ))}
-          </div>
-        </div>
+        <CmsSegmentFilter
+          label="처방 상태"
+          items={filterItems.map(([value, label, count]) => ({
+            value,
+            label,
+            count,
+          }))}
+          value={filter}
+          onChange={onFilter}
+        />
+        <form
+          className="cms-prescription-list-controls"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onApplyFilters();
+          }}
+        >
+          <label className="cms-search">
+            <span className="search-icon" />
+            <input
+              placeholder="약품명 · 보험코드 · 처방전 검색"
+              aria-label="처방 검색"
+              value={query}
+              onChange={(event) => onQuery(event.target.value)}
+            />
+          </label>
+          <CmsDateRangeInline
+            endDate={endDate}
+            startDate={startDate}
+            onEndDate={onEndDate}
+            onStartDate={onStartDate}
+          />
+          <button className="cms-primary cms-toolbar-action" type="submit">
+            조회
+          </button>
+        </form>
         <div className="cms-table-scroll">
           <div className="cms-prescription-summary-table">
             <div className="cms-prescription-summary-row cms-th">
@@ -23913,7 +24108,7 @@ function CmsPrescriptionSummaryPage({
 
       {activePrescription && (
         <CmsSheet
-          title={activePrescription.primaryDrugName}
+          title="처방전 상세"
           subtitle={`${activePrescription.capturedAt} · ${activePrescription.prescriptionCode}`}
           onClose={() => onSelectPrescription("")}
         >
@@ -23921,7 +24116,6 @@ function CmsPrescriptionSummaryPage({
             <div className="cms-prescription-paper">
               <div className="cms-prescription-paper-head">
                 <div>
-                  <span>대표 약품</span>
                   <strong>
                     <span className="cms-prescription-title-main">
                       <span>{activePrescription.primaryDrugName}</span>
@@ -23932,8 +24126,13 @@ function CmsPrescriptionSummaryPage({
                       )}
                     </span>
                   </strong>
+                  <span>대표 약품</span>
                 </div>
-                <b>{deductionStatusText(activePrescription.status)}</b>
+                <span
+                  className={`cms-badge ${deductionStatusClass(activePrescription.status)}`}
+                >
+                  {deductionStatusText(activePrescription.status)}
+                </span>
               </div>
               <div className="cms-prescription-paper-meta">
                 <span>
@@ -23946,6 +24145,8 @@ function CmsPrescriptionSummaryPage({
                   처방전<b>{activePrescription.prescriptionCode}</b>
                 </span>
               </div>
+            </div>
+            <CmsRecordSection title="처방과 재고 반영">
               <div className="cms-prescription-quantity-strip">
                 <div>
                   <span>차감 대상</span>
@@ -23976,11 +24177,11 @@ function CmsPrescriptionSummaryPage({
                   </strong>
                 </div>
               </div>
-            </div>
+            </CmsRecordSection>
 
             <div className="cms-prescription-full-paper">
               <div className="cms-prescription-summary">
-                <strong>처방 상세 row</strong>
+                <strong>처방 품목</strong>
                 <span>{activePrescription.drugs.length}개 품목</span>
               </div>
               <div className="cms-prescription-line-list">
@@ -24128,7 +24329,7 @@ function CmsPrescriptionPage({
   ];
   const recordPagination = usePagination(
     visibleRecords,
-    CMS_PAGE_SIZES.prescriptions,
+    CMS_PAGE_SIZE,
     `${filter}|${records.length}`,
   );
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -24442,51 +24643,46 @@ function CmsPrescriptionPage({
         />
       </CmsKpiGrid>
 
-      <form
-        className="cms-prescription-list-controls"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onApplyFilters();
-        }}
-      >
-        <label className="cms-search">
-          <span className="search-icon" />
-          <input
-            placeholder="약품명 · 보험코드 · 처방전 검색"
-            value={query}
-            onChange={(event) => onQuery(event.target.value)}
-          />
-        </label>
-        <CmsDateRangeInline
-          endDate={endDate}
-          startDate={startDate}
-          onEndDate={onEndDate}
-          onStartDate={onStartDate}
+      <div className="cms-table-card prescription-table-card">
+        <CmsSegmentFilter
+          label="처방 상태"
+          items={filterItems.map(([value, label, count]) => ({
+            value,
+            label,
+            count,
+          }))}
+          value={filter}
+          onChange={onFilter}
         />
-        <button className="cms-primary cms-toolbar-action" type="submit">
-          적용
-        </button>
-        {/* <span className={`cms-list-search-state is-${searchStatus}`}>
+        <form
+          className="cms-prescription-list-controls"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onApplyFilters();
+          }}
+        >
+          <label className="cms-search">
+            <span className="search-icon" />
+            <input
+              placeholder="약품명 · 보험코드 · 처방전 검색"
+              aria-label="처방 검색"
+              value={query}
+              onChange={(event) => onQuery(event.target.value)}
+            />
+          </label>
+          <CmsDateRangeInline
+            endDate={endDate}
+            startDate={startDate}
+            onEndDate={onEndDate}
+            onStartDate={onStartDate}
+          />
+          <button className="cms-primary cms-toolbar-action" type="submit">
+            조회
+          </button>
+          {/* <span className={`cms-list-search-state is-${searchStatus}`}>
           {prescriptionSearchStateText(searchStatus)}
         </span> */}
-      </form>
-
-      <div className="cms-table-card prescription-table-card">
-        <div className="cms-toolbar">
-          <div className="cms-pills prescription-filters">
-            {filterItems.map(([value, label, count]) => (
-              <button
-                className={filter === value ? "is-active" : ""}
-                key={value}
-                type="button"
-                onClick={() => onFilter(value)}
-              >
-                {label}
-                <b>{count}</b>
-              </button>
-            ))}
-          </div>
-        </div>
+        </form>
         <div className="cms-table-scroll">
           <div className="cms-deduction-table">
             <div className="cms-deduction-row cms-th">
@@ -24605,7 +24801,7 @@ function CmsPrescriptionPage({
 
       {sheetOpen && selectedRecord && (
         <CmsSheet
-          title={selectedRecord.drugName}
+          title="처방 차감 상세"
           subtitle={deductionStatusText(selectedRecord.status)}
           onClose={() => {
             setSheetOpen(false);
@@ -24615,50 +24811,66 @@ function CmsPrescriptionPage({
           }}
         >
           <div className="cms-sheet-body cms-deduction-detail">
-            <div className="cms-detail-summary">
-              <span
-                className={`cms-badge ${deductionStatusClass(selectedRecord.status)}`}
-              >
-                {deductionStatusText(selectedRecord.status)}
-              </span>
-              <div>
-                <strong>처방 차감 상세</strong>
-                <span>
-                  {selectedRecord.prescriptionCode} · line{" "}
-                  {selectedRecord.lineNo}
+            <CmsRecordHero
+              title={selectedRecord.drugName}
+              description={`처방전 ${selectedRecord.prescriptionCode} · ${selectedRecord.lineNo}번 항목`}
+              badge={
+                <span
+                  className={`cms-badge ${deductionStatusClass(selectedRecord.status)}`}
+                >
+                  {deductionStatusText(selectedRecord.status)}
                 </span>
-              </div>
-            </div>
-
-            <section className="cms-detail-section">
-              <header>
-                <strong>처방 차감 요약</strong>
-                <span>처방 수량과 실제 재고 반영 결과입니다.</span>
-              </header>
-              <div className="cms-readonly-grid is-summary">
-                <CmsReadonlyItem
-                  label="처방 수량"
-                  value={`${currency(selectedRecord.totalQuantity)}개`}
+              }
+            >
+              <CmsRecordMetrics
+                items={[
+                  {
+                    label: "처방 수량",
+                    value: `${currency(selectedRecord.totalQuantity)}개`,
+                  },
+                  {
+                    label: "실제 차감",
+                    value: `${currency(selectedRecord.deductedQuantity)}개`,
+                    tone: "blue",
+                  },
+                  {
+                    label: "부족 수량",
+                    value: `${currency(selectedRecord.shortageQuantity)}개`,
+                    tone: hasShortage ? "red" : undefined,
+                  },
+                ]}
+              />
+            </CmsRecordHero>
+            {hasShortage && (
+              <p className="cms-record-state-note">
+                초과 처방 · {shortageStatusText(selectedRecord.shortageStatus)}{" "}
+                · 화면상 재고 {currency(selectedDisplayAfterQuantity)}개
+              </p>
+            )}
+            {(selectedRecord.stockBefore !== undefined ||
+              selectedRecord.stockAfter !== undefined) && (
+              <CmsRecordSection title="재고 변화">
+                <CmsRecordMetrics
+                  items={[
+                    {
+                      label: "차감 전 재고",
+                      value:
+                        selectedRecord.stockBefore !== undefined
+                          ? `${currency(selectedRecord.stockBefore)}개`
+                          : "미기록",
+                    },
+                    {
+                      label: "실제 차감 후 재고",
+                      value:
+                        selectedRecord.stockAfter !== undefined
+                          ? `${currency(selectedRecord.stockAfter)}개`
+                          : "미기록",
+                      tone: "blue",
+                    },
+                  ]}
                 />
-                <CmsReadonlyItem
-                  label="실제 차감"
-                  tone="blue"
-                  value={`${currency(selectedRecord.deductedQuantity)}개`}
-                />
-                <CmsReadonlyItem
-                  label="부족 수량"
-                  tone={hasShortage ? "red" : undefined}
-                  value={`${currency(selectedRecord.shortageQuantity)}개`}
-                />
-                {hasShortage && (
-                  <CmsReadonlyItem
-                    label="초과 처방 상태"
-                    tone="red"
-                    value={`${shortageStatusText(selectedRecord.shortageStatus)} · 화면상 ${currency(selectedDisplayAfterQuantity)}개`}
-                  />
-                )}
-              </div>
-            </section>
+              </CmsRecordSection>
+            )}
 
             {hasShortage && (
               <section className="cms-detail-section is-status-action">
@@ -24732,7 +24944,7 @@ function CmsPrescriptionPage({
                   value={selectedRecord.prescriptionCode}
                 />
                 <CmsReadonlyItem
-                  label="라인"
+                  label="처방 항목"
                   value={`${selectedRecord.lineNo}`}
                 />
                 <CmsReadonlyItem
@@ -24741,18 +24953,6 @@ function CmsPrescriptionPage({
                   value={selectedRecord.insuranceCode}
                 />
                 <CmsReadonlyItem label="처리 결과" value={selectedResultText} />
-                {selectedRecord.stockBefore !== undefined && (
-                  <CmsReadonlyItem
-                    label="차감 전 재고"
-                    value={`${currency(selectedRecord.stockBefore)}개`}
-                  />
-                )}
-                {selectedRecord.stockAfter !== undefined && (
-                  <CmsReadonlyItem
-                    label="실제 차감 후 재고"
-                    value={`${currency(selectedRecord.stockAfter)}개`}
-                  />
-                )}
                 <CmsReadonlyItem
                   label="처리 사유"
                   value={selectedRecord.reason}
@@ -24790,6 +24990,18 @@ function CmsPrescriptionPage({
 
       {connectionOpen && selectedRecord && canResolve && (
         <CmsModal
+          footer={
+            <div className="cms-connect-confirm-bar">
+              <button
+                className="cms-primary"
+                type="button"
+                disabled={!canConfirmResolutionChoice}
+                onClick={() => setResolutionConfirmOpen(true)}
+              >
+                선택 내용 확인
+              </button>
+            </div>
+          }
           title="재고 검색"
           subtitle={selectedRecord.drugName}
           onClose={() => {
@@ -24881,19 +25093,24 @@ function CmsPrescriptionPage({
                 <span>선택한 방식으로 차감 실패 항목을 정리합니다.</span>
               </header>
               {selectedStock && (
-                <div className="cms-after cms-connect-impact">
-                  <span>처리 후 재고</span>
-                  <strong>
-                    {currency(selectedStockQuantity)} →{" "}
-                    {currency(stockAfterExisting ?? 0)}개
-                  </strong>
-                  {existingShortageQuantity > 0 && (
-                    <em>
-                      초과 처방으로 {currency(existingShortageQuantity)}개
-                      넘어갑니다.
-                    </em>
-                  )}
-                </div>
+                <CmsRecordHero
+                  title={selectedStock.name}
+                  description={`보험코드 ${formatInsuranceCodeForDisplay(selectedStock.insuranceCode) || "미기록"}`}
+                >
+                  <div className="cms-after cms-connect-impact">
+                    <span>처리 후 재고</span>
+                    <strong>
+                      {currency(selectedStockQuantity)} →{" "}
+                      {currency(stockAfterExisting ?? 0)}개
+                    </strong>
+                    {existingShortageQuantity > 0 && (
+                      <em>
+                        초과 처방으로 {currency(existingShortageQuantity)}개
+                        넘어갑니다.
+                      </em>
+                    )}
+                  </div>
+                </CmsRecordHero>
               )}
               <div className="cms-connect-action-list">
                 <button
@@ -24945,16 +25162,6 @@ function CmsPrescriptionPage({
                   </span>
                 </button>
               </div>
-              <div className="cms-connect-confirm-bar">
-                <button
-                  className="cms-primary"
-                  type="button"
-                  disabled={!canConfirmResolutionChoice}
-                  onClick={() => setResolutionConfirmOpen(true)}
-                >
-                  선택 내용 확인
-                </button>
-              </div>
             </section>
           </div>
         </CmsModal>
@@ -24965,59 +25172,7 @@ function CmsPrescriptionPage({
         canResolve &&
         resolutionChoice && (
           <CmsModal
-            title={resolutionConfirmTitle}
-            subtitle={selectedRecord.drugName}
-            variant="confirm"
-            onClose={() => setResolutionConfirmOpen(false)}
-          >
-            <div className="cms-resolution-confirm">
-              <div
-                className={`cms-resolution-confirm-card ${resolutionConfirmCardClass}`}
-              >
-                {resolutionChoice === "EXISTING_STOCK" && selectedStock ? (
-                  <>
-                    <span>아래 재고에서 처방 수량을 차감합니다.</span>
-                    <strong>{selectedStock.name}</strong>
-                    <em>
-                      현재 {currency(selectedStockQuantity)}개 → 처리 후{" "}
-                      {currency(stockAfterExisting ?? 0)}개
-                    </em>
-                    {existingShortageQuantity > 0 && (
-                      <em className="is-danger-text">
-                        초과 처방으로 {currency(existingShortageQuantity)}개
-                        넘어갑니다.
-                      </em>
-                    )}
-                  </>
-                ) : resolutionChoice === "VIRTUAL_DRUG" ? (
-                  <>
-                    <span>아래 이름으로 임의 약품이 생성됩니다.</span>
-                    <strong>{virtualDrugNamePreview}</strong>
-                    {virtualDrugNameNeedsReview && (
-                      <em className="is-danger-text">
-                        약명이 부족해 생성 후 재고 관리에서 이름 보정이
-                        필요합니다.
-                      </em>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <span>재고 감소 없이 완료 처리합니다.</span>
-                    <strong>재고 반영 없이 완료</strong>
-                    <em>
-                      해당 처방은 처리 완료로 변경되지만 재고 수량은 변경되지
-                      않습니다.
-                    </em>
-                  </>
-                )}
-              </div>
-              <p>
-                {resolutionChoice === "EXISTING_STOCK"
-                  ? "확인 시 선택한 재고 기준으로 차감 실패 항목이 처리됩니다."
-                  : resolutionChoice === "VIRTUAL_DRUG"
-                    ? "기존 재고와 연결하지 않고 새 임의 재고로 처리합니다."
-                    : ""}
-              </p>
+            footer={
               <div className="cms-confirm-actions">
                 <button
                   className="cms-confirm-button"
@@ -25053,6 +25208,72 @@ function CmsPrescriptionPage({
                       : "완료 처리"}
                 </button>
               </div>
+            }
+            title={resolutionConfirmTitle}
+            subtitle={selectedRecord.drugName}
+            variant="confirm"
+            onClose={() => setResolutionConfirmOpen(false)}
+          >
+            <div className="cms-resolution-confirm">
+              <div
+                className={`cms-resolution-confirm-card ${resolutionConfirmCardClass}`}
+              >
+                {resolutionChoice === "EXISTING_STOCK" && selectedStock ? (
+                  <>
+                    <span>아래 재고에서 처방 수량을 차감합니다.</span>
+                    <strong>{selectedStock.name}</strong>
+
+                    {existingShortageQuantity > 0 && (
+                      <em className="is-danger-text">
+                        초과 처방으로 {currency(existingShortageQuantity)}개
+                        넘어갑니다.
+                      </em>
+                    )}
+                  </>
+                ) : resolutionChoice === "VIRTUAL_DRUG" ? (
+                  <>
+                    <span>아래 이름으로 임의 약품이 생성됩니다.</span>
+                    <strong>{virtualDrugNamePreview}</strong>
+                    {virtualDrugNameNeedsReview && (
+                      <em className="is-danger-text">
+                        약명이 부족해 생성 후 재고 관리에서 이름 보정이
+                        필요합니다.
+                      </em>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <span>재고 감소 없이 완료 처리합니다.</span>
+                    <strong>재고 반영 없이 완료</strong>
+                    <em>
+                      해당 처방은 처리 완료로 변경되지만 재고 수량은 변경되지
+                      않습니다.
+                    </em>
+                  </>
+                )}
+              </div>
+              {resolutionChoice === "EXISTING_STOCK" && selectedStock && (
+                <CmsRecordMetrics
+                  items={[
+                    {
+                      label: "현재 재고",
+                      value: `${currency(selectedStockQuantity)}개`,
+                    },
+                    {
+                      label: "처리 후 재고",
+                      value: `${currency(stockAfterExisting ?? 0)}개`,
+                      tone: existingShortageQuantity > 0 ? "red" : "blue",
+                    },
+                  ]}
+                />
+              )}
+              <p>
+                {resolutionChoice === "EXISTING_STOCK"
+                  ? "확인 시 선택한 재고 기준으로 차감 실패 항목이 처리됩니다."
+                  : resolutionChoice === "VIRTUAL_DRUG"
+                    ? "기존 재고와 연결하지 않고 새 임의 재고로 처리합니다."
+                    : ""}
+              </p>
             </div>
           </CmsModal>
         )}
@@ -25092,12 +25313,12 @@ function CmsPurchasePage({
     Boolean(cookiePreview) && cookieDraft.pharmacyId.trim().length > 0;
   const syncJobPagination = usePagination(
     syncJobs,
-    CMS_PAGE_SIZES.syncJobs,
+    CMS_PAGE_SIZE,
     `${syncJobs.length}`,
   );
   const historyPagination = usePagination(
     histories,
-    CMS_PAGE_SIZES.purchaseHistories,
+    CMS_PAGE_SIZE,
     `${histories.length}`,
   );
 
@@ -25770,7 +25991,7 @@ function CmsReceiptWholesalerAuditPage() {
   );
   const pagination = usePagination(
     records,
-    12,
+    CMS_PAGE_SIZE,
     records.map((record) => record.id).join("|"),
   );
 
@@ -25824,7 +26045,6 @@ function CmsReceiptWholesalerAuditPage() {
       <div className="cms-table-card cms-wholesaler-audit-card">
         <header className="cms-wholesaler-audit-heading">
           <div>
-            <span>ROOT AUDIT LOG</span>
             <strong>입고 도매처 변경 기록</strong>
             <p>
               여러 ID를 입력하면 모든 조건이 일치하는 기록만 조회합니다.
@@ -25965,6 +26185,13 @@ function CmsReceiptHistoryPage({
   onSearchWholesalers: (keyword: string) => Promise<Wholesaler[]>;
   onStartDate: (value: string) => void;
 }) {
+  const [detailHistory, setDetailHistory] = useState<CmsReceiptHistory | null>(
+    null,
+  );
+  const [receiptKind, setReceiptKind] = useState<"ALL" | "QR" | "MANUAL">(
+    "ALL",
+  );
+
   const [editingHistory, setEditingHistory] =
     useState<CmsReceiptHistory | null>(null);
   const [receiptWholesalers, setReceiptWholesalers] = useState<Wholesaler[]>(
@@ -26045,6 +26272,10 @@ function CmsReceiptHistoryPage({
     );
   }, [receiptWholesalerQuery, receiptWholesalers]);
 
+  const selectedReceiptWholesaler = receiptWholesalers.find(
+    (wholesaler) => wholesaler.id === selectedReceiptWholesalerId,
+  );
+
   const openWholesalerChange = (history: CmsReceiptHistory) => {
     setEditingHistory(history);
     setReceiptWholesalers([]);
@@ -26103,7 +26334,7 @@ function CmsReceiptHistoryPage({
     }
   };
 
-  const visibleHistories = useMemo(
+  const scopedHistories = useMemo(
     () =>
       sortCmsReceiptHistories(
         histories.filter((history) =>
@@ -26112,10 +26343,17 @@ function CmsReceiptHistoryPage({
       ),
     [appliedFilters, histories],
   );
+  const visibleHistories = scopedHistories.filter(
+    (history) =>
+      receiptKind === "ALL" ||
+      (receiptKind === "MANUAL"
+        ? history.receiptType === "MANUAL"
+        : history.receiptType !== "MANUAL"),
+  );
   const pagination = usePagination(
     visibleHistories,
-    CMS_PAGE_SIZES.receipts,
-    `${appliedFilters.pharmacyId}|${appliedFilters.query}|${appliedFilters.startDate}|${appliedFilters.endDate}|${visibleHistories.length}`,
+    CMS_PAGE_SIZE,
+    `${appliedFilters.pharmacyId}|${appliedFilters.query}|${appliedFilters.startDate}|${appliedFilters.endDate}|${visibleHistories.length}|${receiptKind}`,
   );
   const totalReceivedQuantity = visibleHistories.reduce(
     (sum, history) => sum + history.productTotalQuantity,
@@ -26141,27 +26379,43 @@ function CmsReceiptHistoryPage({
           label="재고 반영 수량"
           value={currency(totalReceivedQuantity)}
           unit="개"
-          tone="blue"
         />
         <CmsKpi
           label="반품 가능"
           value={currency(totalReturnableQuantity)}
           unit="개"
         />
-        <CmsKpi
-          label="반품 완료"
-          value={`${returnedCount}`}
-          unit="건"
-          tone={returnedCount > 0 ? "red" : undefined}
-        />
+        <CmsKpi label="반품 완료" value={`${returnedCount}`} unit="건" />
       </CmsKpiGrid>
       <div className="cms-table-card cms-receipt-history-card">
+        <CmsSegmentFilter
+          label="입고 방식"
+          items={[
+            { value: "ALL", label: "전체 입고", count: scopedHistories.length },
+            {
+              value: "QR",
+              label: "QR 입고",
+              count: scopedHistories.filter(
+                (history) => history.receiptType !== "MANUAL",
+              ).length,
+            },
+            {
+              value: "MANUAL",
+              label: "간편 입고",
+              count: scopedHistories.filter(
+                (history) => history.receiptType === "MANUAL",
+              ).length,
+            },
+          ]}
+          value={receiptKind}
+          onChange={setReceiptKind}
+        />
         {canLookupByPharmacyId && (
           <div className="cms-receipt-pharmacy-lookup">
             <div>
               <strong>약국별 입고 이력 조회</strong>
               <span>
-                root 계정은 약국 ID를 지정해 해당 약국의 입고 이력을 조회합니다.
+                최고관리자는 약국 ID를 지정해 해당 약국의 입고 이력을 조회합니다.
               </span>
             </div>
             <label>
@@ -26188,6 +26442,7 @@ function CmsReceiptHistoryPage({
             <span className="search-icon" />
             <input
               placeholder="약명 · 보험코드 · PC · SN · 도매처 검색"
+              aria-label="입고 이력 검색"
               value={query}
               onChange={(event) => onQuery(event.target.value)}
             />
@@ -26225,8 +26480,7 @@ function CmsReceiptHistoryPage({
         )}
         {searchStatus === "error" && (
           <div className="cms-stock-decrease-notice is-warning">
-            입고 이력 조회 API 응답이 없습니다. 서버의 입고 추적 데이터 조회
-            endpoint를 확인해 주세요.
+            입고 이력을 불러오지 못했습니다. 잠시 후 다시 조회해 주세요.
           </div>
         )}
         <div className="cms-table-scroll">
@@ -26236,32 +26490,17 @@ function CmsReceiptHistoryPage({
             }`}
           >
             <div className="cms-receipt-history-row cms-th">
+              <span>약품 · 보험코드</span>
               <span>입고일시</span>
               {canLookupByPharmacyId && <span>약국</span>}
-              <span>약품</span>
               <span>도매처</span>
-              <span>재고 반영 수량</span>
+              <span>재고 반영</span>
               <span>반품 가능</span>
-              <span>PC · QR 추적값</span>
               <span>상태</span>
+              <span>상세</span>
             </div>
             {pagination.items.map((history) => (
               <div className="cms-receipt-history-row" key={history.id}>
-                <span data-label="입고일시">
-                  {history.receivedAt}
-                  <em
-                    className={`cms-receipt-source ${history.receiptType === "MANUAL" ? "is-manual" : ""}`}
-                  >
-                    {history.receiptType === "MANUAL" ? "간편입고" : "QR 입고"}
-                  </em>
-                  <em>등록 {history.createdBy || "-"}</em>
-                </span>
-                {canLookupByPharmacyId && (
-                  <span data-label="약국">
-                    {history.pharmacyName || "약국"}
-                    <em>#{history.pharmacyId || appliedFilters.pharmacyId}</em>
-                  </span>
-                )}
                 <strong data-label="약품">
                   {history.drugName}
                   <em>
@@ -26269,6 +26508,21 @@ function CmsReceiptHistoryPage({
                       "-"}
                   </em>
                 </strong>
+                <span data-label="입고일시">
+                  {history.receivedAt}
+                  <em
+                    className={`cms-receipt-source ${history.receiptType === "MANUAL" ? "is-manual" : ""}`}
+                  >
+                    {history.receiptType === "MANUAL" ? "간편입고" : "QR 입고"}
+                  </em>
+                </span>
+                {canLookupByPharmacyId && (
+                  <span data-label="약국">
+                    {history.pharmacyName || "약국"}
+                    <em>#{history.pharmacyId || appliedFilters.pharmacyId}</em>
+                  </span>
+                )}
+
                 <div
                   data-label="도매처"
                   className="cms-receipt-wholesaler-cell"
@@ -26301,22 +26555,6 @@ function CmsReceiptHistoryPage({
                     : `${currency(history.returnableQuantity)}개`}
                 </b>
                 <span
-                  data-label="PC · QR 추적값"
-                  className="cms-receipt-trace-cell"
-                >
-                  <strong title={history.pc}>PC {history.pc || "-"}</strong>
-                  {history.receiptType === "MANUAL" ? (
-                    <em>QR 반품 대상 아님</em>
-                  ) : (
-                    <>
-                      <em title={history.sn}>SN {history.sn || "-"}</em>
-                      <em>
-                        LOT {history.lot || "-"} · EXP {history.exp || "-"}
-                      </em>
-                    </>
-                  )}
-                </span>
-                <span
                   data-label="상태"
                   className={`cms-badge ${receiptHistoryStatusBadgeClass(
                     history.status,
@@ -26324,6 +26562,14 @@ function CmsReceiptHistoryPage({
                 >
                   {receiptHistoryStatusText(history.status)}
                 </span>
+                <button
+                  className="cms-receipt-detail-button"
+                  type="button"
+                  aria-label={`${history.drugName} 입고 상세 보기`}
+                  onClick={() => setDetailHistory(history)}
+                >
+                  상세 <ChevronRight size={14} aria-hidden="true" />
+                </button>
               </div>
             ))}
             {visibleHistories.length === 0 && (
@@ -26337,8 +26583,21 @@ function CmsReceiptHistoryPage({
         </div>
         <CmsPagination {...pagination} />
       </div>
+      {detailHistory && (
+        <CmsReceiptDetail
+          history={detailHistory}
+          canChangeWholesaler={canChangeWholesaler}
+          onClose={() => setDetailHistory(null)}
+          onChangeWholesaler={() => {
+            const history = detailHistory;
+            setDetailHistory(null);
+            openWholesalerChange(history);
+          }}
+        />
+      )}
       {editingHistory && (
         <CmsModal
+          className="cms-receipt-change-modal"
           title="입고 도매처 변경"
           subtitle={`${editingHistory.drugName} · ${editingHistory.receivedAt}`}
           onClose={closeWholesalerChange}
@@ -26399,23 +26658,113 @@ function CmsReceiptHistoryPage({
               </div>
             </div>
 
+            <section
+              className="cms-receipt-wholesaler-selection-area"
+              aria-label="새 도매처 선택"
+            >
+              <label className="cms-input cms-receipt-wholesaler-search">
+                <span>새 도매처 검색</span>
+                <input
+                  placeholder="도매처명을 입력해 목록을 좁혀보세요"
+                  value={receiptWholesalerQuery}
+                  onChange={(event) =>
+                    setReceiptWholesalerQuery(event.target.value)
+                  }
+                />
+              </label>
+
+              <div
+                aria-label="변경할 도매처"
+                className="cms-receipt-wholesaler-options"
+                role="radiogroup"
+              >
+                {receiptWholesalerStatus === "loading" && (
+                  <p>사용 가능한 도매처를 불러오는 중입니다.</p>
+                )}
+                {receiptWholesalerStatus === "done" &&
+                  filteredReceiptWholesalers.map((wholesaler) => {
+                    const isCurrent =
+                      wholesaler.id === editingHistory.wholesalerId;
+                    const isSelected =
+                      wholesaler.id === selectedReceiptWholesalerId;
+                    return (
+                      <button
+                        aria-checked={isSelected}
+                        className={`${isSelected ? "is-selected" : ""} ${
+                          isCurrent ? "is-current" : ""
+                        }`}
+                        disabled={isCurrent}
+                        key={wholesaler.id}
+                        role="radio"
+                        type="button"
+                        onClick={() => {
+                          setSelectedReceiptWholesalerId(wholesaler.id);
+                          setReceiptWholesalerError("");
+                        }}
+                      >
+                        <span className="cms-receipt-wholesaler-radio">
+                          {isSelected && <Check size={13} strokeWidth={3} />}
+                        </span>
+                        <strong>{wholesaler.name}</strong>
+                        <em>{isCurrent ? "현재 도매처" : wholesaler.meta}</em>
+                      </button>
+                    );
+                  })}
+                {receiptWholesalerStatus === "done" &&
+                  filteredReceiptWholesalers.length === 0 && (
+                    <p>검색 조건에 맞는 도매처가 없습니다.</p>
+                  )}
+              </div>
+
+              <div
+                className={`cms-receipt-wholesaler-selection ${selectedReceiptWholesaler ? "has-selection" : ""}`}
+                role="status"
+              >
+                <span>선택한 도매처</span>
+                <strong>
+                  {selectedReceiptWholesaler?.name ||
+                    "목록에서 도매처를 선택해 주세요."}
+                </strong>
+              </div>
+            </section>
+
+            <label className="cms-input cms-receipt-wholesaler-reason">
+              <span>
+                변경 사유 <small>필수</small>
+              </span>
+              <textarea
+                aria-required="true"
+                rows={2}
+                maxLength={500}
+                placeholder="예: 입고 등록 시 도매처를 잘못 선택함"
+                value={receiptWholesalerReason}
+                onChange={(event) => {
+                  setReceiptWholesalerReason(event.target.value);
+                  setReceiptWholesalerError("");
+                }}
+              />
+              <em>{receiptWholesalerReason.length}/500</em>
+            </label>
+
             {canViewWholesalerAudits && (
-              <section className="cms-receipt-wholesaler-audits">
-                <header>
-                  <div>
-                    <Clock3 size={16} strokeWidth={2.3} aria-hidden="true" />
-                    <strong>변경 이력</strong>
-                  </div>
-                  <span>{receiptWholesalerAudits.length}건</span>
-                </header>
+              <details className="cms-receipt-wholesaler-audits">
+                <summary>
+                  <span>변경 이력</span>
+                  <span>
+                    {receiptWholesalerAuditStatus === "loading"
+                      ? "불러오는 중"
+                      : receiptWholesalerAuditStatus === "error"
+                        ? "조회 실패"
+                        : `${receiptWholesalerAudits.length}건`}
+                  </span>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </summary>
                 <div className="cms-receipt-wholesaler-audit-list">
                   {receiptWholesalerAuditStatus === "loading" && (
                     <p>변경 이력을 불러오는 중입니다.</p>
                   )}
                   {receiptWholesalerAuditStatus === "error" && (
-                    <p className="is-error">
-                      변경 이력을 불러오지 못했습니다.
-                    </p>
+                    <p className="is-error">변경 이력을 불러오지 못했습니다.</p>
                   )}
                   {receiptWholesalerAuditStatus === "done" &&
                     receiptWholesalerAudits.length === 0 && (
@@ -26444,77 +26793,8 @@ function CmsReceiptHistoryPage({
                     </article>
                   ))}
                 </div>
-              </section>
+              </details>
             )}
-
-            <label className="cms-input cms-receipt-wholesaler-search">
-              <span>새 도매처 검색</span>
-              <input
-                autoFocus
-                placeholder="도매처명을 입력해 목록을 좁혀보세요"
-                value={receiptWholesalerQuery}
-                onChange={(event) =>
-                  setReceiptWholesalerQuery(event.target.value)
-                }
-              />
-            </label>
-
-            <div
-              aria-label="변경할 도매처"
-              className="cms-receipt-wholesaler-options"
-              role="radiogroup"
-            >
-              {receiptWholesalerStatus === "loading" && (
-                <p>사용 가능한 도매처를 불러오는 중입니다.</p>
-              )}
-              {receiptWholesalerStatus === "done" &&
-                filteredReceiptWholesalers.map((wholesaler) => {
-                  const isCurrent =
-                    wholesaler.id === editingHistory.wholesalerId;
-                  const isSelected =
-                    wholesaler.id === selectedReceiptWholesalerId;
-                  return (
-                    <button
-                      aria-checked={isSelected}
-                      className={`${isSelected ? "is-selected" : ""} ${
-                        isCurrent ? "is-current" : ""
-                      }`}
-                      disabled={isCurrent}
-                      key={wholesaler.id}
-                      role="radio"
-                      type="button"
-                      onClick={() => {
-                        setSelectedReceiptWholesalerId(wholesaler.id);
-                        setReceiptWholesalerError("");
-                      }}
-                    >
-                      <span className="cms-receipt-wholesaler-radio">
-                        {isSelected && <Check size={13} strokeWidth={3} />}
-                      </span>
-                      <strong>{wholesaler.name}</strong>
-                      <em>{isCurrent ? "현재 도매처" : wholesaler.meta}</em>
-                    </button>
-                  );
-                })}
-              {receiptWholesalerStatus === "done" &&
-                filteredReceiptWholesalers.length === 0 && (
-                  <p>검색 조건에 맞는 도매처가 없습니다.</p>
-                )}
-            </div>
-
-            <label className="cms-input cms-receipt-wholesaler-reason">
-              <span>변경 사유</span>
-              <textarea
-                maxLength={500}
-                placeholder="예: 입고 등록 시 도매처를 잘못 선택함"
-                value={receiptWholesalerReason}
-                onChange={(event) => {
-                  setReceiptWholesalerReason(event.target.value);
-                  setReceiptWholesalerError("");
-                }}
-              />
-              <em>{receiptWholesalerReason.length}/500</em>
-            </label>
 
             {receiptWholesalerError && (
               <div className="cms-receipt-wholesaler-error" role="alert">
@@ -26564,6 +26844,192 @@ function cmsGridColumnStyle(
   return Object.keys(style).length > 0 ? style : undefined;
 }
 
+function CmsReceiptDetail({
+  history,
+  canChangeWholesaler,
+  onClose,
+  onChangeWholesaler,
+}: {
+  history: CmsReceiptHistory;
+  canChangeWholesaler: boolean;
+  onClose: () => void;
+  onChangeWholesaler: () => void;
+}) {
+  const [copyMessage, setCopyMessage] = useState("");
+  const manual = history.receiptType === "MANUAL";
+  const receiptNumber = history.id.replace(/^manual:/, "");
+  const metadata = [
+    ["도매처", history.wholesalerName || "-"],
+    ["입고일시", history.receivedAt || "-"],
+    ["등록자", history.createdBy || "-"],
+    ["등록시각", history.createdAt || "-"],
+    ...(history.pharmacyName ? [["약국", history.pharmacyName]] : []),
+  ];
+  const traceItems = [
+    { label: "PC", name: "상품코드", value: history.pc },
+    { label: "SN", name: "일련번호", value: history.sn },
+    { label: "LOT", name: "제조번호", value: history.lot },
+    { label: "EXP", name: "유효기간", value: history.exp },
+  ];
+  async function copyValue(label: string, value: string) {
+    try {
+      await copyTextToClipboard(value);
+      setCopyMessage(`${label} 복사 완료`);
+    } catch {
+      setCopyMessage("복사하지 못했습니다. 값을 선택해 복사해 주세요.");
+    }
+  }
+  return (
+    <CmsSheet
+      className="cms-receipt-record-sheet"
+      title="입고 상세"
+      subtitle={`입고 #${receiptNumber}`}
+      onClose={onClose}
+    >
+      <div className="cms-sheet-body cms-receipt-record-body">
+        <section className="cms-receipt-record-summary" aria-label="입고 요약">
+          <div className="cms-receipt-record-identity">
+            <h3>{history.drugName}</h3>
+            <p>
+              보험코드{" "}
+              <strong>
+                {formatInsuranceCodeForDisplay(history.insuranceCode) || "-"}
+              </strong>
+            </p>
+            <div className="cms-receipt-record-badges">
+              <span className="cms-receipt-record-kind">
+                <PackageCheck size={14} aria-hidden="true" />
+                {manual ? "간편 입고" : "QR 입고"}
+              </span>
+              <span
+                className={`cms-badge ${receiptHistoryStatusBadgeClass(history.status)}`}
+              >
+                {receiptHistoryStatusText(history.status)}
+              </span>
+            </div>
+          </div>
+          <div className="cms-receipt-record-quantities">
+            <div>
+              <span>재고 반영</span>
+              <strong>
+                {currency(history.productTotalQuantity)}
+                <em>개</em>
+              </strong>
+            </div>
+            <div>
+              <span>반품 가능</span>
+              <strong>
+                {manual ? "—" : currency(history.returnableQuantity)}
+                {!manual && <em>개</em>}
+              </strong>
+            </div>
+            <div>
+              <span>반품 완료</span>
+              <strong>
+                {manual ? "—" : currency(history.returnedQuantity)}
+                {!manual && <em>개</em>}
+              </strong>
+            </div>
+          </div>
+          <p className="cms-receipt-record-quantity-note">
+            {receiptHistoryQuantityDetail(history)}
+            {manual && " · QR 반품 대상 아님"}
+          </p>
+        </section>
+
+        <section
+          className="cms-receipt-record-section"
+          aria-labelledby="receipt-record-info-title"
+        >
+          <header>
+            <ClipboardList size={18} aria-hidden="true" />
+            <h3 id="receipt-record-info-title">입고 정보</h3>
+          </header>
+          <dl className="cms-receipt-record-metadata">
+            {metadata.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {history.receiptDetail && (
+            <div className="cms-receipt-record-memo">
+              <span>입고 수량 정보</span>
+              <p>{history.receiptDetail}</p>
+            </div>
+          )}
+        </section>
+
+        <section
+          className="cms-receipt-record-section"
+          aria-labelledby="receipt-record-trace-title"
+        >
+          <header>
+            <ScanLine size={18} aria-hidden="true" />
+            <h3 id="receipt-record-trace-title">상품 추적 정보</h3>
+          </header>
+          <p className="cms-receipt-record-section-hint">
+            {manual
+              ? "간편 입고는 QR 반품 대상이 아닙니다."
+              : "반품 확인에 사용하는 상품·일련번호와 제조 정보를 확인하세요."}
+          </p>
+          <dl className="cms-receipt-record-trace">
+            {traceItems.map((item) => (
+              <div
+                className={`cms-receipt-record-trace-item ${item.label === "PC" || item.label === "SN" ? "is-wide" : ""}`}
+                key={item.label}
+              >
+                <dt>
+                  <span>{item.label}</span>
+                  <small>{item.name}</small>
+                </dt>
+                <dd>
+                  <span>
+                    {item.value && item.value !== "-" ? item.value : "미기록"}
+                  </span>
+                  {item.value && item.value !== "-" && (
+                    <button
+                      type="button"
+                      aria-label={`${item.label} 복사`}
+                      title={`${item.label} 복사`}
+                      onClick={() => void copyValue(item.label, item.value)}
+                    >
+                      <Copy size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p
+            className="cms-receipt-record-copy-status"
+            role="status"
+            aria-live="polite"
+          >
+            {copyMessage}
+          </p>
+        </section>
+      </div>
+      <footer className="cms-receipt-record-footer">
+        <button className="cms-secondary" type="button" onClick={onClose}>
+          닫기
+        </button>
+        {canChangeWholesaler && !manual && (
+          <button
+            className="cms-primary"
+            type="button"
+            onClick={onChangeWholesaler}
+          >
+            도매처 변경
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        )}
+      </footer>
+    </CmsSheet>
+  );
+}
+
 function CmsKpiGrid({
   children,
   className,
@@ -26595,39 +27061,53 @@ function CmsKpiGrid({
 }
 
 function CmsSegmentFilter<T extends string>({
-  columns,
   items,
-  mobileColumns,
   onChange,
-  tabletColumns,
   value,
+  label = "목록 상태",
 }: CmsGridColumns & {
-  items: Array<{ count: number; label: string; value: T }>;
+  items: Array<{ count?: number; label: string; value: T }>;
   onChange: (value: T) => void;
   value: T;
+  label?: string;
 }) {
   return (
-    <div
-      className="cms-shortage-filter"
-      role="tablist"
-      style={cmsGridColumnStyle("cms-shortage-filter", {
-        columns,
-        mobileColumns,
-        tabletColumns,
-      })}
-    >
+    <div className="cms-list-tabs" role="group" aria-label={label}>
       {items.map((item) => (
         <button
           className={value === item.value ? "is-active" : ""}
           key={item.value}
           type="button"
+          aria-pressed={value === item.value}
           onClick={() => onChange(item.value)}
         >
           <span>{item.label}</span>
-          <b>{item.count}건</b>
+          {item.count !== undefined && <b>{currency(item.count)}</b>}
         </button>
       ))}
     </div>
+  );
+}
+
+function CmsListHeading({
+  title,
+  count,
+  unit = "건",
+}: {
+  title: string;
+  count?: number;
+  unit?: string;
+}) {
+  return (
+    <header className="cms-list-heading">
+      <h2>{title}</h2>
+      {count !== undefined && (
+        <span>
+          {currency(count)}
+          {unit}
+        </span>
+      )}
+    </header>
   );
 }
 
@@ -27003,21 +27483,7 @@ function CmsPanel({
   );
 }
 
-const CMS_PAGE_SIZES = {
-  accounts: 12,
-  inquiries: 12,
-  importJobs: 6,
-  inventory: 14,
-  master: 14,
-  prescriptions: 12,
-  purchaseHistories: 8,
-  receipts: 12,
-  stockDecreases: 12,
-  stockSnapshotDiffs: 12,
-  shortages: 10,
-  syncJobs: 6,
-  wholesaler: 12,
-} as const;
+const CMS_PAGE_SIZE = 10;
 
 function usePagination<T>(items: T[], pageSize: number, resetKey: string) {
   const [page, setPage] = useState(1);
@@ -27061,17 +27527,94 @@ function usePagination<T>(items: T[], pageSize: number, resetKey: string) {
   };
 }
 
+function useCmsDialogFocus(onClose: () => void, active = true) {
+  const dialogRef = useRef<HTMLElement>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!active || !dialog) return;
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const parentDialog = opener?.closest<HTMLElement>('[role="dialog"]');
+    const focusable = () =>
+      Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter(
+        (element) =>
+          element.tabIndex >= 0 &&
+          element.getClientRects().length > 0 &&
+          element.getAttribute("aria-hidden") !== "true",
+      );
+    focusable()[0]?.focus({ preventScroll: true });
+    const onKeyDown = (event: KeyboardEvent) => {
+      const dialogs = document.querySelectorAll(
+        '[role="dialog"][aria-modal="true"]',
+      );
+      if (dialogs[dialogs.length - 1] !== dialog) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        closeRef.current();
+      } else if (event.key === "Tab") {
+        const elements = focusable();
+        const first = elements[0];
+        const last = elements[elements.length - 1];
+        if (!first) {
+          event.preventDefault();
+          return;
+        }
+        if (
+          !dialog.contains(document.activeElement) ||
+          (event.shiftKey && document.activeElement === first)
+        ) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      else if (parentDialog?.isConnected && parentDialog !== dialog) {
+        parentDialog
+          .querySelector<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), [tabindex="0"]',
+          )
+          ?.focus({ preventScroll: true });
+      }
+    };
+  }, [active]);
+  return dialogRef;
+}
+
 function CmsSheet({
   children,
+  footer,
+  className = "",
   onClose,
   subtitle,
   title,
 }: {
   children: ReactNode;
+  footer?: ReactNode;
+  className?: string;
   onClose: () => void;
   subtitle?: string;
   title: string;
 }) {
+  const dialogRef = useCmsDialogFocus(onClose);
   return (
     <div
       className="cms-sheet-backdrop"
@@ -27080,10 +27623,16 @@ function CmsSheet({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <aside aria-modal="true" className="cms-sheet" role="dialog">
+      <aside
+        ref={dialogRef}
+        aria-modal="true"
+        aria-label={title}
+        className={`cms-sheet ${className}`}
+        role="dialog"
+      >
         <header className="cms-sheet-header">
           <div>
-            <strong>{title}</strong>
+            <h2>{title}</h2>
             {subtitle && <span>{subtitle}</span>}
           </div>
           <button
@@ -27092,10 +27641,11 @@ function CmsSheet({
             type="button"
             onClick={onClose}
           >
-            <X size={16} strokeWidth={2.5} />
+            <X size={18} strokeWidth={1.7} />
           </button>
         </header>
         {children}
+        {footer && <footer className="cms-sheet-footer">{footer}</footer>}
       </aside>
     </div>
   );
@@ -27103,6 +27653,7 @@ function CmsSheet({
 
 function CmsModal({
   children,
+  className = "",
   footer,
   onClose,
   subtitle,
@@ -27110,12 +27661,14 @@ function CmsModal({
   variant = "default",
 }: {
   children: ReactNode;
+  className?: string;
   footer?: ReactNode;
   onClose: () => void;
   subtitle?: string;
   title: string;
   variant?: "default" | "confirm";
 }) {
+  const dialogRef = useCmsDialogFocus(onClose);
   const modalClassName =
     variant === "confirm" ? "cms-modal is-confirm" : "cms-modal";
   return (
@@ -27126,10 +27679,16 @@ function CmsModal({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <aside aria-modal="true" className={modalClassName} role="dialog">
+      <aside
+        ref={dialogRef}
+        aria-modal="true"
+        aria-label={title}
+        className={`${modalClassName} ${className}`}
+        role="dialog"
+      >
         <header className="cms-modal-header">
           <div>
-            <strong>{title}</strong>
+            <h2>{title}</h2>
             {subtitle && <span>{subtitle}</span>}
           </div>
           <button
@@ -27138,7 +27697,7 @@ function CmsModal({
             type="button"
             onClick={onClose}
           >
-            <X size={16} strokeWidth={2.5} />
+            <X size={18} strokeWidth={1.7} />
           </button>
         </header>
         <div className="cms-modal-body">{children}</div>
@@ -27163,14 +27722,18 @@ function CmsPagination({
   totalItems: number;
   totalPages: number;
 }) {
-  if (totalPages <= 1) return null;
-
   return (
     <div className="cms-pagination">
       <span className="cms-pagination-info">
-        {startIndex}-{endIndex} / {totalItems}
+        {totalItems === 0
+          ? "조회 결과 0건"
+          : `${currency(totalItems)}건 중 ${startIndex}–${endIndex}건`}
       </span>
-      <div className="cms-pagination-controls">
+      <div
+        className="cms-pagination-controls"
+        role="group"
+        aria-label="목록 페이지"
+      >
         <button
           className="is-ghost"
           type="button"
@@ -27187,6 +27750,8 @@ function CmsPagination({
           ) : (
             <button
               className={page === item ? "is-active" : ""}
+              aria-current={page === item ? "page" : undefined}
+              aria-label={`${item}페이지`}
               key={item}
               type="button"
               onClick={() => setPage(item)}

@@ -1,0 +1,702 @@
+/* Records share a reading order, while forms keep their own task structure. */
+.cms-record-hero {
+  min-width: 0;
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+}
+.cms-record-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 8px 12px;
+  padding: 0 0 20px;
+}
+.cms-record-identity h3 {
+  margin: 0;
+  font-size: var(--cms-font-page-title);
+  font-weight: var(--cms-weight-heading);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.cms-record-identity-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cms-record-identity p {
+  grid-column: 1/-1;
+  margin: 0;
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.cms-record-metrics {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--cms-border);
+  border-radius: 8px;
+  background: var(--cms-surface-muted);
+}
+.cms-record-hero > .cms-record-metrics {
+  border-width: 1px;
+  border-radius: 8px;
+}
+.cms-record-metrics > div {
+  min-width: 0;
+  padding: 16px;
+}
+.cms-record-metrics > div + div {
+  border-left: 1px solid var(--cms-border);
+}
+.cms-record-metrics dt {
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  line-height: 1.5;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card) .cms-record-metrics dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  margin: 8px 0 0;
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-number);
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.cms-record-metrics dd > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cms-record-metrics dd > em {
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  font-style: normal;
+  font-weight: 400;
+}
+.cms-record-metrics .is-blue dd {
+  color: var(--cms-text);
+}
+.cms-record-metrics .is-red dd {
+  color: oklch(48% 0.17 28);
+}
+.cms-record-section {
+  min-width: 0;
+  flex-shrink: 0;
+}
+.cms-record-section > header {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 16px;
+}
+.cms-record-section > header h3 {
+  margin: 0;
+  color: var(--cms-text);
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-section);
+  line-height: 1.5;
+}
+.cms-record-section > header p {
+  margin: 0;
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  line-height: 1.6;
+}
+.cms-record-metadata {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+}
+.cms-record-metadata > div {
+  min-width: 0;
+}
+.cms-record-metadata dt {
+  font-size: var(--font-xs);
+  color: var(--cms-secondary);
+}
+.cms-record-metadata dd {
+  margin: 8px 0 0;
+  font-size: var(--font-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.cms-record-state-note {
+  border: 1px solid oklch(90% 0.04 28);
+  border-radius: 8px;
+  background: oklch(98.6% 0.008 28);
+  padding: 12px 16px;
+  font-size: var(--font-xs);
+  color: oklch(43% 0.12 28);
+}
+.cms-record-request-note {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 24px;
+  font-size: var(--font-xs);
+  color: var(--cms-secondary);
+}
+.cms-record-request-note strong {
+  color: var(--cms-text);
+  font-size: var(--font-lg);
+}
+/* Broad grey panels used to compete with the information. White content,
+   a quiet comparison band and a single rule establish the groups instead. */
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-detail-section, .cms-connect-section) {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-detail-section, .cms-connect-section)
+  > header {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-detail-section, .cms-connect-section)
+  > header
+  strong {
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-section);
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-detail-section, .cms-connect-section)
+  > header
+  span {
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  line-height: 1.6;
+}
+.cms-sheet .cms-sheet-body:has(> .cms-record-hero),
+.cms-sheet .cms-sheet-body.cms-record-form,
+.cms-sheet .cms-sheet-body:has(> .cms-record-section),
+.cms-sheet .cms-prescription-detail-sheet-body {
+  display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: var(--cms-detail-section-gap);
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  .cms-record-section
+  :is(.cms-field, .cms-input):last-child {
+  margin-bottom: 0;
+}
+.cms-record-section + .cms-record-section,
+.cms-record-hero + .cms-record-section {
+  border-top: 1px solid var(--cms-border);
+  padding-top: var(--cms-detail-section-gap);
+}
+.cms-sheet :is(.cms-account-edit-summary, .cms-inquiry-summary) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0 0 20px;
+}
+.cms-sheet :is(.cms-account-edit-summary, .cms-inquiry-summary) strong {
+  font-size: var(--cms-font-page-title);
+  font-weight: var(--cms-weight-heading);
+}
+.cms-sheet :is(.cms-account-edit-summary, .cms-inquiry-summary) em {
+  width: 100%;
+  font-size: var(--font-xs);
+  color: var(--cms-secondary);
+}
+.cms-record-section .cms-inquiry-message > span {
+  display: none;
+}
+.cms-sheet .cms-record-form > .cms-actions {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cms-sheet-footer {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--cms-border);
+  background: var(--cms-surface);
+  padding: var(--cms-detail-footer-block) var(--cms-detail-inset);
+}
+.cms-sheet .cms-sheet-footer > .cms-primary {
+  width: auto;
+  min-width: 144px;
+  margin: 0;
+}
+.cms-sheet-footer .cms-actions {
+  display: flex;
+  gap: 8px;
+}
+.cms-stock-record-sheet {
+  width: min(600px, calc(100vw - 32px));
+}
+.cms-stock-record-sheet .cms-sheet-body > .cms-primary {
+  margin: 0;
+}
+.cms-stock-record-sheet .cms-sheet-tabs {
+  margin-bottom: 0;
+}
+.cms-sheet .cms-prescription-detail-sheet-body > .cms-prescription-paper {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+.cms-sheet
+  .cms-prescription-detail-sheet-body
+  .cms-prescription-title-main
+  > span {
+  color: var(--cms-text);
+  font-size: var(--cms-font-page-title);
+  font-weight: var(--cms-weight-heading);
+  line-height: 1.5;
+}
+.cms-stock-record-sheet .cms-record-section .cms-segment {
+  margin: 0 0 16px;
+}
+.cms-stock-record-sheet .cms-after {
+  border: 1px solid var(--cms-border);
+  border-radius: 12px;
+  background: var(--cms-surface-muted);
+  margin: 16px 0;
+  padding: 16px;
+}
+.cms-stock-record-sheet .cms-section-title-row {
+  display: none;
+} /* The section heading and visible merge explanation replace the hover-only duplicate. */
+/* All full-route records scroll with the page, rather than in a second box. */
+.cms-shortage-layout.is-detail .cms-shortage-detail-card {
+  max-height: none;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+}
+.cms-shortage-layout.is-detail {
+  flex: 0 0 auto;
+  align-items: start;
+}
+.cms-shortage-detail-card > .cms-record-section,
+.cms-shortage-detail-card > .cms-record-hero {
+  margin-bottom: var(--cms-detail-section-gap);
+}
+.cms-shortage-detail-card > .cms-record-section .cms-prescription-paper {
+  display: grid;
+  gap: 20px;
+}
+.cms-shortage-detail-card .cms-record-section .cms-shortage-actions {
+  border-top: 0;
+  padding-top: 0;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-paper-head > b {
+  align-self: start;
+  border: 0;
+  border-radius: 6px;
+  background: var(--cms-surface-muted);
+  color: var(--cms-secondary);
+  padding: 4px 8px;
+  font-size: var(--font-xs);
+  font-weight: 500;
+  line-height: 1.5;
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  .cms-prescription-paper-head
+  > div
+  > span {
+  color: var(--cms-secondary);
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-paper-head strong {
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-emphasis);
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  .cms-prescription-quantity-strip
+  > div {
+  background: var(--cms-surface-muted);
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  .cms-prescription-quantity-strip
+  > div:nth-child(2)
+  strong {
+  color: var(--cms-brand);
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  .cms-prescription-quantity-strip
+  > .is-shortage
+  strong {
+  color: oklch(48% 0.17 28);
+}
+.cms-shortage-detail-card .cms-return-stock-picker {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.cms-shortage-detail-card .cms-return-action-panel {
+  border: 1px solid var(--cms-border);
+  border-radius: 12px;
+  background: var(--cms-surface);
+  padding: 16px;
+}
+.cms-shortage-detail-card .cms-wholesaler-card {
+  border: 1px solid var(--cms-border);
+  background: var(--cms-surface);
+  color: var(--cms-text);
+  box-shadow: none;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-stock-candidate-picker, .cms-connect-action-list) {
+  background: transparent;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card) .cms-stock-candidate {
+  border-color: var(--cms-border);
+  background: var(--cms-surface);
+  color: var(--cms-text);
+  box-shadow: none;
+  padding: 16px;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  .cms-stock-candidate:hover {
+  background: var(--cms-surface-muted);
+  border-color: var(--cms-brand);
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  .cms-stock-candidate.is-selected {
+  border-color: var(--cms-brand);
+  background: var(--cms-selected);
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  .cms-stock-candidate
+  :is(span, em) {
+  color: var(--cms-secondary);
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  .cms-stock-candidate
+  strong {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card) .cms-candidate-hint {
+  min-height: 20px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  margin: 12px 0;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  .cms-candidate-hint
+  strong {
+  color: var(--cms-text);
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  .cms-candidate-hint
+  span {
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+}
+.cms-shell
+  .cms-list-page
+  :is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  .cms-empty {
+  display: block;
+  min-height: 0;
+  padding: 16px 0;
+  text-align: left;
+}
+.cms-return-stock-picker .cms-stock-candidate-list:has(> .cms-empty) {
+  max-height: none;
+  overflow: visible;
+}
+.cms-modal
+  :is(
+    .cms-resolution-confirm-card,
+    .cms-connect-summary-card,
+    .cms-arrival-impact-card
+  ) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--cms-text);
+  box-shadow: none;
+}
+.cms-modal .cms-resolution-confirm-card.is-stock {
+  border: 0;
+  background: transparent;
+}
+.cms-modal .cms-resolution-confirm-card > strong {
+  font-size: var(--cms-font-page-title);
+  font-weight: var(--cms-weight-heading);
+}
+.cms-modal :is(.cms-arrival-compare-grid, .cms-substitute-quantity-row) {
+  gap: 0;
+  border: 1px solid var(--cms-border);
+  border-radius: 8px;
+  background: var(--cms-surface-muted);
+  overflow: hidden;
+}
+.cms-modal :is(.cms-arrival-compare-grid, .cms-substitute-quantity-row) > div {
+  padding: 16px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.cms-modal
+  :is(.cms-arrival-compare-grid, .cms-substitute-quantity-row)
+  > div
+  + div {
+  border-left: 1px solid var(--cms-border);
+}
+.cms-modal .cms-connect-section + .cms-connect-section {
+  border-top: 1px solid var(--cms-border);
+  padding-top: 24px;
+}
+.cms-modal .cms-connect-action {
+  background: var(--cms-surface);
+  border-color: var(--cms-border);
+}
+.cms-modal .cms-connect-action.is-selected {
+  background: var(--cms-selected);
+  border-color: var(--cms-brand);
+}
+.cms-modal .cms-modal-footer .cms-connect-confirm-bar {
+  margin: 0;
+}
+.cms-modal .cms-modal-footer .cms-confirm-actions {
+  margin: 0;
+}
+.cms-modal .cms-modal-footer .cms-primary {
+  width: auto;
+}
+.cms-modal .cms-substitute-selected-card {
+  background: var(--cms-surface);
+  border-color: var(--cms-brand);
+}
+/* The backdrop still conveys a modal layer without darkening the whole workspace. */
+.cms-sheet-backdrop,
+.cms-side-sheet-backdrop,
+.cms-modal-backdrop {
+  background: oklch(36% 0.012 245 / 0.18);
+}
+@media (max-width: 680px) {
+  .cms-sheet .cms-prescription-detail-sheet-body > .cms-prescription-paper {
+    padding: 0;
+  }
+  .cms-sheet .cms-prescription-detail-sheet-body .cms-prescription-paper-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cms-sheet
+    .cms-prescription-detail-sheet-body
+    .cms-prescription-paper-meta
+    > span:last-child {
+    grid-column: 1 / -1;
+  }
+  .cms-stock-record-sheet .cms-segment button {
+    min-height: 44px;
+  }
+  .cms-stock-record-sheet .cms-stepper button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .cms-sheet-footer {
+    padding: var(--cms-detail-footer-block) var(--cms-detail-inset);
+    padding-bottom: calc(
+      var(--cms-detail-footer-block) + env(safe-area-inset-bottom)
+    );
+  }
+  .cms-stock-record-sheet {
+    width: 100%;
+  }
+  .cms-record-identity {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 0 20px;
+  }
+  .cms-record-identity-badges {
+    grid-row: auto;
+  }
+  .cms-record-identity p {
+    grid-row: auto;
+  }
+  .cms-record-metrics > div {
+    padding: 12px 8px;
+  }
+  :is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+    .cms-record-metrics
+    dd {
+    font-size: var(--font-md);
+  }
+  .cms-record-metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+  .cms-modal-footer {
+    padding-bottom: calc(
+      var(--cms-detail-footer-block) + env(safe-area-inset-bottom)
+    );
+  }
+  .cms-shortage-detail-card {
+    min-width: 0;
+  }
+  .cms-sheet .cms-sheet-body:has(> .cms-record-hero),
+  .cms-sheet .cms-sheet-body.cms-record-form,
+  .cms-sheet .cms-sheet-body:has(> .cms-record-section),
+  .cms-sheet .cms-prescription-detail-sheet-body {
+    gap: 24px;
+  }
+}
+/* Change-review records keep their before/after model and audit trail, using
+   the same readable type and light surfaces as other CMS records. */
+.cms-shell .rx-change-detail {
+  border: 0;
+  border-radius: 0;
+  background: var(--cms-surface);
+}
+.cms-shell .rx-change-detail-header {
+  border-color: var(--cms-border);
+  padding: var(--cms-detail-inset);
+}
+.cms-shell .rx-change-detail-title-row h3 {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-heading);
+  color: var(--cms-text);
+}
+.cms-shell .rx-change-detail-scroll {
+  padding: var(--cms-detail-inset);
+}
+.cms-shell .rx-change-section {
+  margin-top: 24px;
+}
+.cms-shell .rx-change-section-heading {
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.cms-shell .rx-change-section-heading h4 {
+  color: var(--cms-text);
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-section);
+}
+.cms-shell
+  .rx-change-detail
+  :is(
+    .rx-change-detail-title > div > span,
+    .rx-change-help,
+    .rx-change-section-heading > span,
+    .rx-change-diff-title small,
+    .rx-change-quantity-diff small,
+    .rx-change-impact-row span,
+    .rx-change-audit
+  ) {
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  line-height: 1.6;
+}
+.cms-shell
+  .rx-change-detail
+  :is(
+    .rx-change-diff-title strong,
+    .rx-change-impact-row strong,
+    .rx-change-review-note p,
+    .rx-change-decision textarea,
+    .rx-change-confirm
+  ) {
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+.cms-shell
+  .rx-change-detail
+  :is(.rx-change-diff-title strong, .rx-change-impact-row strong) {
+  color: var(--cms-text);
+  font-weight: var(--cms-weight-emphasis);
+}
+.cms-shell
+  .rx-change-detail
+  :is(
+    .rx-change-impact,
+    .rx-change-review-note:not(.is-pending),
+    .rx-change-lines h4
+  ) {
+  border-color: var(--cms-border);
+  background: var(--cms-surface-muted);
+}
+.cms-shell .rx-change-detail .rx-change-diff {
+  border-color: var(--cms-border);
+  border-radius: 12px;
+  padding: 16px;
+}
+.cms-shell .rx-change-page .rx-change-secondary {
+  border: 1px solid var(--cms-border);
+  background: var(--cms-surface);
+  color: var(--cms-secondary);
+}
+.cms-shell .rx-change-quantity-diff {
+  flex-wrap: wrap;
+}
+.cms-shell .rx-change-quantity-diff b {
+  font-size: var(--font-lg);
+}
+.cms-sheet .cms-stock-snapshot-baseline {
+  gap: 0;
+  border: 1px solid var(--cms-border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--cms-surface-muted);
+}
+.cms-sheet .cms-stock-snapshot-baseline > div {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 16px;
+}
+.cms-sheet .cms-stock-snapshot-baseline > div + div {
+  border-left: 1px solid var(--cms-border);
+}
+.cms-sheet .cms-stock-snapshot-baseline :is(span, em) {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cms-sheet .cms-stock-snapshot-baseline strong {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-number);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .cms-shell .rx-change-detail-header,
+  .cms-shell .rx-change-detail-scroll {
+    padding: var(--cms-detail-inset);
+  }
+  .cms-shell .rx-change-section-heading {
+    flex-wrap: wrap;
+  }
+  .cms-shell .rx-change-page button {
+    min-height: 44px;
+  }
+  .cms-sheet .cms-stock-snapshot-baseline > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--cms-border);
+  }
+}

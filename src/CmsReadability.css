@@ -1,0 +1,844 @@
+/* CMS refinements follow .impeccable.md. Keep these roles scoped to CMS;
+   scanner/mobile screens share styles.css but use different density rules. */
+/* A classic scrollbar consumes part of a 320px viewport. The shared phone
+   minimum must not force CMS pages wider than the available content area. */
+html:has(.cms-shell),
+body:has(.cms-shell),
+body:has(.cms-shell) #root {
+  min-width: 0;
+}
+
+:is(.cms-shell, .cms-login, .cms-sheet, .cms-modal) {
+  --cms-canvas: oklch(98.7% 0.003 245);
+  --cms-surface: oklch(99.8% 0.001 240);
+  --cms-surface-muted: oklch(98.2% 0.004 245);
+  --cms-text: oklch(25% 0.009 240);
+  --cms-secondary: oklch(46% 0.012 240);
+  --cms-border: oklch(90% 0.006 240);
+  --cms-brand: oklch(48% 0.2 258);
+  --cms-selected: oklch(95.5% 0.025 255);
+  --cms-font-page-title: var(--font-lg);
+  --cms-weight-heading: 700;
+  --cms-weight-section: 650;
+  --cms-weight-emphasis: 600;
+  --cms-weight-number: 700;
+  --cms-font-action: var(--font-md);
+  --cms-font-badge: var(--font-sm);
+  --cms-query-control-height: 44px;
+  --cms-query-input-size: var(--font-md);
+  --cms-detail-inset: 20px;
+  --cms-detail-footer-block: 12px;
+  --cms-detail-section-gap: 24px;
+  --cms-detail-field-gap: 16px;
+  --cms-detail-card-inset: 16px;
+  --ink: var(--cms-text);
+  --muted: var(--cms-secondary);
+  --muted-strong: var(--cms-secondary);
+  --line: var(--cms-border);
+  --blue: var(--cms-brand);
+  --blue-soft: var(--cms-selected);
+  --blue-dark: var(--cms-brand);
+  --panel: var(--cms-surface-muted);
+  color: var(--cms-text);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-ui);
+}
+
+.cms-shell :where(button, input, select, textarea, .cms-th, .cms-sort-header),
+.cms-login :where(button, input, select, textarea) {
+  letter-spacing: inherit;
+}
+
+.cms-shell {
+  background: var(--cms-surface);
+}
+.cms-shell
+  :is(
+    .cms-primary,
+    .cms-secondary,
+    .cms-header-action,
+    .cms-inventory-create-button,
+    .cms-inventory-sync-button
+  ) {
+  box-shadow: none;
+}
+.cms-shell .cms-header .cms-header-action.is-manual-receipt {
+  box-shadow: none;
+}
+
+.cms-shell ::selection,
+.cms-login ::selection {
+  background: var(--cms-selected);
+  color: var(--cms-brand);
+}
+
+:is(.cms-shell, .cms-login, .cms-sheet, .cms-modal)
+  :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--cms-brand);
+  outline-offset: 3px;
+}
+
+.cms-shell .cms-sidebar :is(button, a):focus-visible {
+  outline-color: var(--cms-brand);
+}
+
+.cms-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 300;
+  transform: translateY(calc(-100% - 16px));
+  border-radius: 8px;
+  background: var(--cms-brand);
+  padding: 12px 16px;
+  color: var(--cms-surface);
+  font-size: var(--font-md);
+  font-weight: 700;
+}
+
+.cms-skip-link:focus {
+  transform: translateY(0);
+}
+
+.cms-sidebar {
+  --cms-nav-background: oklch(98.3% 0.004 245);
+  --cms-nav-text: oklch(34% 0.018 245);
+  --cms-nav-muted: oklch(46% 0.012 240);
+  --line: var(--cms-border);
+  border-right-color: var(--line);
+  background: var(--cms-nav-background);
+  color: var(--cms-nav-text);
+  transition: none;
+}
+
+.cms-brand {
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 0 0 20px;
+}
+
+.cms-sidebar .cms-brand .brand-mark {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.cms-sidebar .cms-brand strong,
+.cms-sidebar .cms-account strong {
+  color: var(--cms-text);
+  font-weight: 650;
+}
+
+.cms-brand em,
+.cms-account em {
+  color: var(--cms-nav-muted);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.cms-nav {
+  gap: 2px;
+}
+
+.cms-sidebar .cms-nav button {
+  width: 100%;
+  min-height: 44px;
+  gap: 10px;
+  border-radius: 6px;
+  color: var(--cms-nav-text);
+  font-size: var(--font-sm);
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.cms-sidebar .cms-nav button:hover {
+  background: oklch(96% 0.008 245);
+  color: var(--cms-text);
+}
+
+.cms-sidebar .cms-nav button.is-active {
+  background: var(--cms-selected);
+  color: var(--cms-brand);
+  font-weight: var(--cms-weight-emphasis);
+}
+
+.cms-sidebar .cms-nav-icon {
+  filter: none;
+  opacity: 0.8;
+}
+.cms-nav-line-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  opacity: 0.85;
+}
+
+.cms-sidebar .cms-account > span {
+  background: var(--cms-selected);
+  color: var(--cms-brand);
+}
+
+.cms-nav-item {
+  min-width: 0;
+}
+.cms-nav-section-label {
+  display: none;
+}
+
+.cms-sidebar-toggle {
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+  border-radius: 8px;
+  border-color: var(--line);
+  background: transparent;
+  color: var(--cms-nav-text);
+}
+
+.cms-header {
+  height: auto;
+  min-height: 56px;
+  flex-basis: auto;
+  gap: 16px;
+  background: var(--cms-surface);
+  padding: 8px 16px;
+}
+
+.cms-header > .cms-header-copy {
+  display: grid;
+  flex: 1;
+  gap: 0;
+}
+
+.cms-header h1 {
+  min-width: 0;
+  margin: 0;
+  color: var(--cms-text);
+  font-size: var(--cms-font-page-title);
+  font-weight: var(--cms-weight-heading);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.cms-header-copy > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  max-width: 65ch;
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  font-weight: 400;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.cms-header .cms-header-action {
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: var(--font-sm);
+  font-weight: 650;
+}
+
+.cms-header .cms-header-action-label {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.cms-content {
+  background: var(--cms-canvas);
+}
+
+.cms-list-page {
+  gap: 16px;
+}
+
+.cms-table-card,
+.cms-panel,
+.cms-edit-panel {
+  border-color: var(--cms-border);
+  border-radius: 12px;
+  background: var(--cms-surface);
+  box-shadow: none;
+}
+
+.cms-toolbar {
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.cms-shell :is(.cms-search, .cms-field, .cms-input):focus-within {
+  border-color: var(--cms-brand);
+}
+
+.cms-search {
+  min-height: 44px;
+  border-color: var(--cms-border);
+  border-radius: 8px;
+  background: var(--cms-surface);
+}
+
+.cms-shell .cms-search input {
+  height: 44px;
+  color: var(--cms-text);
+  font-size: var(--font-md);
+  font-weight: 400;
+}
+
+:is(.cms-shell, .cms-login, .cms-sheet, .cms-modal) ::placeholder {
+  opacity: 1;
+  color: var(--cms-secondary);
+}
+
+.cms-shell :is(.cms-primary, .cms-secondary, .cms-upload-btn),
+.cms-toolbar :is(.cms-inventory-create-button, .cms-inventory-sync-button),
+.cms-shell :is(.cms-pills, .cms-inventory-filter) button {
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: var(--font-sm);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.cms-shell :is(.cms-pills, .cms-check),
+.cms-shell .cms-pills > span {
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  font-weight: 550;
+}
+
+.cms-shell .cms-inquiry-toolbar .cms-pills {
+  flex-wrap: wrap;
+  background: var(--cms-surface-muted);
+}
+
+.cms-shell .cms-kpis.compact {
+  background: var(--cms-surface);
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--cms-border);
+  border-radius: 0;
+  gap: 0;
+  padding: 20px 16px;
+}
+
+.cms-shell :is(.cms-inventory-filter, .cms-shortage-filter) {
+  border-color: var(--cms-border);
+  background: var(--cms-surface);
+}
+
+.cms-shell
+  :is(.cms-pills, .cms-inventory-filter, .cms-shortage-filter)
+  button.is-active {
+  background: var(--cms-surface-muted);
+  color: var(--cms-text);
+  box-shadow: inset 0 0 0 1px var(--cms-border);
+}
+
+.cms-shell .cms-kpis.compact > .cms-kpi {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0 16px;
+}
+
+.cms-shell .cms-kpis.compact > .cms-kpi + .cms-kpi {
+  border-left: 1px solid var(--cms-border);
+}
+
+.cms-shell .cms-kpi > span {
+  margin-bottom: 12px;
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.cms-shell .cms-kpi strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-number);
+  line-height: 1.2;
+}
+
+.cms-shell .cms-kpi :is(em, small) {
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.cms-shell .cms-kpi em {
+  margin-left: 0;
+}
+
+/* One set of reading roles for both the original tables and newer histories. */
+.cms-shell
+  :is(
+    .cms-tr,
+    .cms-shortage-row,
+    .cms-prescription-summary-row,
+    .cms-deduction-row,
+    .cms-stock-decrease-row,
+    .cms-stock-snapshot-diff-row,
+    .cms-receipt-history-row,
+    .cms-agent-command-row
+  ) {
+  min-height: 64px;
+  border-bottom-color: var(--cms-border);
+}
+
+.cms-shell
+  :is(
+    .cms-tr,
+    .cms-shortage-row,
+    .cms-prescription-summary-row,
+    .cms-deduction-row,
+    .cms-stock-decrease-row,
+    .cms-stock-snapshot-diff-row,
+    .cms-receipt-history-row,
+    .cms-agent-command-row
+  ):not(.cms-th)
+  > :is(span:not(.cms-badge), em, time) {
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  font-weight: 450;
+  line-height: 1.5;
+}
+
+.cms-shell
+  :is(
+    .cms-tr,
+    .cms-shortage-row,
+    .cms-prescription-summary-row,
+    .cms-deduction-row,
+    .cms-stock-decrease-row,
+    .cms-stock-snapshot-diff-row,
+    .cms-receipt-history-row,
+    .cms-agent-command-row
+  ):not(.cms-th)
+  :is(strong, b) {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.45;
+}
+
+.cms-shell .cms-tr small,
+.cms-shell .cms-table.inquiry .cms-tr > strong small {
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  font-weight: 450;
+  line-height: 1.45;
+}
+
+.cms-shell .cms-th,
+.cms-shell .cms-th > span,
+.cms-shell .cms-sort-header {
+  min-height: 44px;
+  background: var(--cms-surface-muted);
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.cms-shell .cms-th > span {
+  display: flex;
+  align-items: center;
+}
+
+.cms-shell .cms-sort-header.is-active {
+  color: var(--cms-brand);
+}
+
+.cms-shell .cms-table :is(button.cms-tr, .cms-shortage-row):hover {
+  background: var(--cms-canvas);
+}
+
+.cms-shell .cms-tr.is-selected,
+.cms-shell .cms-table button.cms-tr.is-selected:hover {
+  background: var(--cms-selected);
+  box-shadow: none;
+}
+
+.cms-shell .cms-badge {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: var(--cms-font-badge);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 20px;
+}
+
+.cms-shell .cms-pagination {
+  gap: 16px;
+  border-top-color: var(--cms-border);
+  padding: 16px;
+}
+
+.cms-shell .cms-pagination-info {
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  font-weight: 450;
+}
+
+.cms-pagination-controls button {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: var(--font-sm);
+}
+
+:is(.cms-shell, .cms-sheet, .cms-modal) :is(.cms-field, .cms-input) > span,
+.cms-login-card label > span,
+.cms-readonly-item > span {
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  font-weight: 550;
+  line-height: 1.45;
+}
+
+:is(.cms-shell, .cms-sheet, .cms-modal)
+  :is(.cms-field, .cms-input)
+  > :is(input, select, textarea, strong),
+.cms-login-card input {
+  border-color: var(--cms-border);
+  border-radius: 8px;
+  font-size: var(--font-md);
+  font-weight: 450;
+  line-height: 1.5;
+}
+
+.cms-shell .cms-empty,
+.cms-shell .cms-form-hint {
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  font-weight: 450;
+  line-height: 1.6;
+}
+
+.cms-login-title :is(span, em),
+.cms-login-help {
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  font-weight: 450;
+  line-height: 1.5;
+}
+
+.cms-panel header strong,
+.cms-sheet-header strong,
+.cms-modal-header strong {
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-section);
+  line-height: 1.4;
+}
+.cms-edit-panel h2,
+.cms-sheet-body h2 {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-section);
+  line-height: 1.4;
+}
+.cms-sheet-header span,
+.cms-modal-header span {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+.cms-sheet-header,
+.cms-modal-header,
+.cms-sheet-body,
+.cms-modal-body {
+  gap: 12px;
+  padding: 24px;
+}
+.cms-modal {
+  border-radius: 16px;
+}
+.cms-modal-footer {
+  padding: 16px 24px;
+  box-shadow: none;
+}
+.cms-sheet-header button,
+.cms-modal-header button {
+  width: 44px;
+  min-height: 44px;
+}
+
+@media (min-width: 681px) {
+  :is(.cms-shell, .cms-login, .cms-sheet, .cms-modal) {
+    --cms-query-control-height: 40px;
+    --cms-query-input-size: var(--font-sm);
+    --cms-detail-inset: 24px;
+    --cms-detail-footer-block: 16px;
+    --cms-detail-card-inset: 20px;
+  }
+  .cms-header {
+    padding: 8px 24px;
+  }
+
+  .cms-shell
+    .cms-table.inventory
+    .cms-tr
+    > :is(
+      [data-label="가격"],
+      [data-label="보유 수량"],
+      [data-label="예상 금액"]
+    ) {
+    color: var(--cms-text);
+    text-align: right;
+  }
+
+  .cms-table.inventory .cms-th > :nth-child(3),
+  .cms-table.inventory .cms-th > :nth-child(4),
+  .cms-table.inventory .cms-th > :nth-child(5) {
+    justify-content: flex-end;
+    text-align: right;
+  }
+
+  .cms-table.inventory .cms-stock-name-cell strong {
+    padding-top: 12px;
+    padding-bottom: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 680px) {
+  /* A zero flex-basis collapses prescription rows after mobile changes the
+     table to document scrolling. Let the records determine its height. */
+  .cms-shell .cms-list-page .cms-table-card .cms-table-scroll {
+    flex: 0 0 auto;
+    height: auto;
+  }
+
+  .cms-shell .cms-kpis.compact {
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .cms-shell .cms-kpis.compact > .cms-kpi {
+    padding: 8px 4px;
+  }
+
+  .cms-shell .cms-kpis.compact > .cms-kpi:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .cms-shell .cms-kpi strong {
+    font-size: var(--font-lg);
+  }
+
+  .cms-header h1 {
+    font-size: 1.125rem;
+  }
+
+  .cms-shell .cms-th > span {
+    display: none;
+  }
+}
+
+@media (min-width: 981px) and (min-height: 561px) {
+  .cms-sidebar {
+    width: 240px;
+    flex-basis: 240px;
+    padding: 16px 12px;
+  }
+
+  .cms-sidebar .cms-nav button {
+    min-height: 36px;
+    padding: 0 10px;
+  }
+  .cms-sidebar-toggle {
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
+  }
+  .cms-shell .cms-header-action {
+    min-height: 32px;
+    height: 32px;
+    padding: 0 10px;
+    font-size: var(--font-sm);
+    font-weight: var(--cms-weight-emphasis);
+  }
+  :is(.cms-shell, .cms-sheet, .cms-modal)
+    :is(.cms-field, .cms-input)
+    > :is(input, select, textarea, strong) {
+    font-size: var(--font-sm);
+  }
+  .cms-toolbar :is(.cms-inventory-create-button, .cms-inventory-sync-button),
+  .cms-shell :is(.cms-pills, .cms-inventory-filter) button {
+    min-height: 36px;
+    font-weight: 400;
+  }
+  .cms-search,
+  .cms-shell .cms-search input {
+    min-height: 36px;
+    height: 36px;
+    font-size: var(--font-sm);
+  }
+  .cms-shell .cms-table .cms-tr {
+    min-height: 52px;
+  }
+  .cms-shell .cms-table .cms-tr.cms-th,
+  .cms-shell .cms-table .cms-th > span,
+  .cms-shell .cms-table .cms-sort-header {
+    min-height: 32px;
+  }
+  .cms-shell .cms-table .cms-tr > :is(span, strong, em, time) {
+    border-right: 0;
+  }
+  .cms-shell .cms-table.inventory .cms-stock-name-cell strong {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .cms-nav-section-label {
+    display: block;
+    margin: 24px 10px 8px;
+    color: var(--cms-nav-muted);
+    font-size: var(--font-xs);
+    font-weight: 500;
+    line-height: 1.3;
+  }
+
+  .cms-nav-item:first-child .cms-nav-section-label {
+    margin-top: 0;
+  }
+  .cms-shell.is-sidebar-collapsed .cms-nav-section-label {
+    display: none;
+  }
+  .cms-shell.is-sidebar-collapsed .cms-nav-item {
+    display: flex;
+    justify-content: center;
+  }
+
+  .cms-shell.is-sidebar-collapsed .cms-nav button {
+    min-width: 44px;
+    width: 44px;
+    padding: 0 12px;
+  }
+
+  .cms-header {
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+
+  .cms-content {
+    padding: 24px;
+  }
+}
+
+.cms-shell :is(.cms-primary, .cms-secondary, .cms-upload-btn) {
+  min-height: var(--cms-query-control-height);
+  font-size: var(--cms-font-action);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.25;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cms-shell *,
+  .cms-shell *::before,
+  .cms-shell *::after {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
+  }
+}
+
+/* The live Clobe reference uses compact controls, quiet row rules and light
+   header dividers. Keep PharmFarm's brand palette with light navigation. */
+.cms-breadcrumb {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+.cms-breadcrumb .cms-breadcrumb-workspace {
+  display: none;
+  max-width: 180px;
+  overflow: hidden;
+  color: var(--cms-text);
+  font-size: var(--font-sm);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cms-breadcrumb > svg {
+  display: none;
+  flex: 0 0 auto;
+  color: var(--cms-secondary);
+}
+
+@media (min-width: 681px) {
+  .cms-breadcrumb .cms-breadcrumb-workspace,
+  .cms-breadcrumb > svg {
+    display: block;
+  }
+  .cms-shell .cms-tr {
+    min-height: 56px;
+    gap: 0;
+    padding: 0 16px;
+    align-items: stretch;
+  }
+  .cms-shell .cms-tr.cms-th {
+    min-height: 44px;
+    background: var(--cms-surface-muted);
+  }
+  .cms-shell .cms-tr > :is(span, strong, div, button) {
+    position: relative;
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .cms-shell .cms-tr > :is(span:not(.cms-badge), strong) {
+    display: grid;
+    align-content: center;
+  }
+  .cms-shell .cms-tr > :not(:last-child)::after {
+    position: absolute;
+    top: 12px;
+    right: 0;
+    bottom: 12px;
+    width: 1px;
+    min-height: 20px;
+    background: var(--cms-border);
+    content: "";
+    pointer-events: none;
+  }
+  .cms-shell .cms-tr:not(.cms-th) > :not(:last-child)::after {
+    display: none;
+  }
+  .cms-shell .cms-tr > .cms-badge {
+    align-self: center;
+    margin-left: 12px;
+    padding: 4px 8px;
+  }
+}
+
+@media (max-width: 980px), (max-height: 560px) {
+  .cms-sidebar .cms-brand {
+    border: 0;
+    padding: 0;
+  }
+  .cms-sidebar .cms-mobile-menu-toggle {
+    border-color: var(--line);
+    color: var(--cms-nav-text);
+  }
+
+  .cms-sidebar .cms-nav-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .cms-sidebar .cms-nav-item > button {
+    height: 100%;
+  }
+}

@@ -1,0 +1,911 @@
+/* The same reading scale as lists, with Clobe's 20px dialog titles and
+   24px insets. Detail sections use rules and proximity rather than boxes. */
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card) {
+  color: var(--cms-text);
+  font-size: var(--font-sm);
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: var(--tracking-ui);
+}
+.cms-sheet-backdrop,
+.cms-side-sheet-backdrop,
+.cms-modal-backdrop {
+  background: oklch(25% 0.009 240 / 0.32);
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card) :is(strong, b) {
+  font-weight: var(--cms-weight-emphasis);
+}
+.cms-shortage-detail-card > .cms-divider {
+  display: none;
+}
+.cms-sheet {
+  width: min(520px, calc(100vw - 32px));
+  box-shadow: -8px 0 32px oklch(25% 0.009 240 / 0.1);
+}
+.cms-modal {
+  width: min(720px, 100%);
+  height: auto;
+  max-height: calc(100dvh - 48px);
+  border-radius: 16px;
+  box-shadow: 0 16px 48px oklch(25% 0.009 240 / 0.16);
+}
+.cms-modal.is-confirm {
+  width: min(480px, 100%);
+  max-height: calc(100dvh - 48px);
+}
+:is(.cms-sheet-header, .cms-modal-header) {
+  min-height: 88px;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 16px;
+  border-bottom: 1px solid var(--cms-border);
+  background: var(--cms-surface);
+  padding: var(--cms-detail-inset);
+}
+.cms-modal.is-confirm .cms-modal-header {
+  padding: var(--cms-detail-inset);
+}
+:is(.cms-sheet-header, .cms-modal-header) > div {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+:is(.cms-sheet-header, .cms-modal-header) :is(h2, strong) {
+  margin: 0;
+  color: var(--cms-text);
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-heading);
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.cms-sheet-header, .cms-modal-header) span {
+  margin: 0;
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.cms-sheet-header, .cms-modal-header) > button,
+.cms-shortage-detail-head .cms-sheet-close-inline {
+  display: inline-grid;
+  width: 44px;
+  min-height: 44px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 0;
+  color: var(--cms-secondary);
+  box-shadow: none;
+}
+:is(.cms-sheet-header, .cms-modal-header) > button:hover,
+.cms-shortage-detail-head .cms-sheet-close-inline:hover {
+  background: var(--cms-surface-muted);
+  color: var(--cms-text);
+}
+.cms-sheet-body,
+.cms-modal-body,
+.cms-modal.is-confirm .cms-modal-body {
+  min-width: 0;
+  padding: var(--cms-detail-inset);
+  overscroll-behavior: contain;
+}
+.cms-sheet-body > :last-child,
+.cms-modal-body > :last-child {
+  margin-bottom: 0;
+}
+.cms-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--cms-border);
+  background: var(--cms-surface);
+  padding: var(--cms-detail-footer-block) var(--cms-detail-inset);
+  box-shadow: none;
+}
+.cms-modal-footer > div,
+.cms-confirm-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 0;
+}
+.cms-modal-footer > div {
+  flex: 1 1 auto;
+}
+.cms-modal-footer .cms-confirm-button {
+  width: auto;
+  min-width: 72px;
+  flex: 0 1 auto;
+}
+.cms-modal-footer .cms-confirm-button:is(.is-primary, .is-danger) {
+  min-width: 120px;
+}
+.cms-modal-footer .cms-primary {
+  width: auto;
+  min-width: 120px;
+  flex: 0 0 auto;
+}
+.cms-modal-footer :is(.cms-modal-secondary, .cms-secondary) {
+  min-width: 72px;
+  flex: 0 0 auto;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(
+    .cms-primary,
+    .cms-secondary,
+    .cms-confirm-button,
+    .cms-modal-secondary,
+    .cms-connect-open
+  ) {
+  min-height: var(--cms-query-control-height);
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: var(--cms-font-action);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.25;
+  box-shadow: none;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-field, .cms-input) {
+  min-width: 0;
+  margin-bottom: var(--cms-detail-field-gap);
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-field, .cms-input)
+  > span {
+  margin-bottom: 8px;
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+/* Ordinary fields share the query-control height. Textareas and quantity
+   steppers keep their own content-driven or numeric layout. */
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-field, .cms-input)
+  > :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+    select:not([multiple])
+  ) {
+  box-sizing: border-box;
+  height: var(--cms-query-control-height);
+  min-height: var(--cms-query-control-height);
+  max-height: var(--cms-query-control-height);
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: var(--cms-query-input-size);
+  line-height: 1.4;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  .cms-candidate-search-row
+  > :is(.cms-primary, .cms-secondary) {
+  height: var(--cms-query-control-height);
+  min-height: var(--cms-query-control-height);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-field, .cms-input)
+  > :is(input, select, textarea, strong) {
+  min-height: 40px;
+  border-color: var(--cms-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--cms-text);
+  font-size: var(--font-sm);
+  font-weight: 400;
+  line-height: 1.5;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-field, .cms-input)
+  > textarea {
+  font-size: var(--cms-query-input-size);
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-field, .cms-input)
+  > strong {
+  border: 0;
+  border-bottom: 1px solid var(--cms-border);
+  border-radius: 0;
+  background: transparent;
+  padding: 0 0 12px;
+  min-height: 32px;
+  font-weight: 500;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(
+    .cms-form-hint,
+    .cms-resolution-confirm p,
+    .cms-connect-section header span
+  ) {
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.6;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card) .cms-field-grid {
+  gap: var(--cms-detail-field-gap);
+}
+.cms-sheet .cms-selected-name {
+  margin: 0 0 24px;
+  font-size: var(--font-md);
+  font-weight: 500;
+  line-height: 1.5;
+}
+.cms-sheet .cms-sheet-tabs {
+  gap: 20px;
+  border-bottom: 1px solid var(--cms-border);
+  border-radius: 0;
+  background: transparent;
+  margin: 0 0 24px;
+  padding: 0;
+}
+.cms-sheet .cms-sheet-tabs button {
+  min-height: 44px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  font-size: var(--font-sm);
+  font-weight: 400;
+}
+.cms-sheet .cms-sheet-tabs button.is-active {
+  border-bottom-color: var(--cms-brand);
+  background: transparent;
+  color: var(--cms-brand);
+  font-weight: 500;
+  box-shadow: none;
+}
+.cms-sheet .cms-stepper {
+  border-color: var(--cms-border);
+  border-radius: 8px;
+  margin: 16px 0;
+}
+.cms-sheet .cms-stepper input {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-emphasis);
+}
+.cms-sheet .cms-stepper :is(input, button),
+.cms-modal .cms-arrival-quantity-control :is(input, button) {
+  height: 44px;
+  min-height: 44px;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 1.3;
+}
+.cms-sheet .cms-stepper button {
+  width: 44px;
+  min-width: 44px;
+}
+.cms-modal .cms-arrival-quantity-control input {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-emphasis);
+}
+.cms-modal .cms-arrival-quantity-control button {
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-emphasis);
+}
+.cms-sheet .cms-controlled-summary strong {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+}
+.cms-sheet .cms-controlled-summary em {
+  font-size: var(--font-xs);
+  font-weight: 400;
+}
+.cms-sheet .cms-after {
+  gap: 8px;
+  border-top: 1px solid var(--cms-border);
+  margin: 24px 0;
+  padding-top: 20px;
+}
+.cms-sheet .cms-after strong {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-number);
+}
+.cms-sheet .cms-after :is(span, em) {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-readonly-item, .cms-account-edit-summary) {
+  gap: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--cms-border);
+  border-radius: 0;
+  background: transparent;
+  padding: 0 0 16px;
+}
+:is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(.cms-readonly-item, .cms-account-edit-summary)
+  :is(strong, em) {
+  font-size: var(--font-sm);
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cms-prescription-detail-sheet-body {
+  gap: 24px;
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  :is(.cms-prescription-paper, .cms-prescription-full-paper) {
+  min-width: 0;
+  gap: 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-full-paper {
+  border-top: 1px solid var(--cms-border);
+  padding-top: 24px;
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  :is(.cms-prescription-paper-head, .cms-prescription-summary) {
+  gap: 12px;
+  border: 0;
+  padding: 0;
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  :is(.cms-prescription-paper-head strong, .cms-prescription-summary strong) {
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-section);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  :is(
+    .cms-prescription-paper-head span,
+    .cms-prescription-paper-meta span,
+    .cms-prescription-quantity-strip span,
+    .cms-prescription-summary span
+  ) {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-paper-meta {
+  gap: 16px;
+  padding-bottom: 4px;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-paper-meta b {
+  font-size: var(--font-sm);
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-quantity-strip {
+  border-color: var(--cms-border);
+  border-radius: 12px;
+  background: var(--cms-border);
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  .cms-prescription-quantity-strip
+  > div {
+  background: var(--cms-surface-muted);
+  padding: 16px;
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  .cms-prescription-quantity-strip
+  strong {
+  margin-top: 8px;
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-number);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-list {
+  border-color: var(--cms-border);
+  border-radius: 12px;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-list > div {
+  grid-template-columns: 32px minmax(0, 1fr) 104px minmax(72px, auto);
+  min-height: 80px;
+  gap: 12px;
+  border-bottom-color: var(--cms-border);
+  background: var(--cms-surface);
+  padding: 16px;
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  .cms-prescription-line-list
+  > .is-target {
+  background: oklch(98% 0.012 28);
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-index {
+  border: 0;
+  padding: 0;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-index span {
+  display: none;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-index strong {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  font-weight: 400;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-main strong {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  :is(
+    .cms-prescription-line-main span,
+    .cms-prescription-line-qty span,
+    .cms-prescription-line-qty em
+  ) {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-qty b {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.5;
+}
+:is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-tag {
+  border-radius: 6px;
+  min-height: 28px;
+  font-size: var(--cms-font-badge);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 20px;
+  padding: 4px 8px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.cms-sheet, .cms-shortage-detail-card)
+  .cms-prescription-line-tag:not(.is-warning):not(
+    .is-substitution-original
+  ):not(.is-substitution-replacement):not(.is-substitution-surcharge) {
+  border-color: transparent;
+  background: var(--cms-surface-muted);
+  color: var(--cms-secondary);
+}
+.cms-shortage-detail-card {
+  border-color: var(--cms-border);
+  background: var(--cms-surface);
+  padding: var(--cms-detail-inset);
+}
+.cms-shortage-layout.is-detail .cms-shortage-detail-card {
+  width: 100%;
+  max-width: 1040px;
+  margin-right: auto;
+  margin-left: auto;
+}
+.cms-shell .cms-detail-back-button {
+  min-height: 40px;
+  border-radius: 8px;
+  font-size: var(--font-sm);
+  font-weight: 500;
+}
+.cms-shortage-detail-head {
+  gap: 8px;
+  border-bottom: 1px solid var(--cms-border);
+  margin-bottom: 24px;
+  padding-bottom: 24px;
+}
+.cms-shortage-detail-head strong {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-heading);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.cms-shortage-detail-head em {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+.cms-shortage-detail-card
+  > :is(
+    .cms-prescription-paper,
+    .cms-prescription-full-paper,
+    .cms-arrival-reconcile-card,
+    .cms-shortage-actions
+  ) {
+  margin-bottom: 24px;
+}
+.cms-shortage-detail-card .cms-shortage-actions {
+  gap: 8px;
+  border-top: 1px solid var(--cms-border);
+  padding-top: 24px;
+}
+.cms-shortage-detail-card .cms-shortage-actions button {
+  min-height: 40px;
+  border-radius: 8px;
+  font-size: var(--font-sm);
+  font-weight: 500;
+}
+.cms-modal :is(.cms-resolution-confirm-card, .cms-connect-summary-card) {
+  gap: 8px;
+  border-radius: 12px;
+  padding: var(--cms-detail-card-inset);
+}
+.cms-modal :is(.cms-resolution-confirm-card, .cms-connect-summary-card) strong {
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.5;
+}
+.cms-modal
+  :is(.cms-resolution-confirm-card, .cms-connect-summary-card)
+  :is(span, em) {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.6;
+}
+.cms-modal .cms-connect-section + .cms-connect-section {
+  border-top-color: var(--cms-border);
+  border-left: 0;
+  margin-top: 0;
+  padding-top: 24px;
+  padding-left: 0;
+}
+.cms-modal
+  :is(
+    .cms-connect-modal,
+    .cms-substitute-modal,
+    .cms-receipt-wholesaler-dialog
+  ) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cms-detail-section-gap);
+}
+.cms-modal .cms-candidate-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.cms-modal .cms-candidate-search-row .cms-input {
+  flex: 1 1 160px;
+  margin: 0;
+}
+.cms-modal .cms-candidate-search-row > :is(.cms-primary, .cms-secondary) {
+  width: auto;
+  min-width: 80px;
+  flex: 0 0 auto;
+}
+.cms-modal :is(.cms-substitute-search-modal, .cms-return-stock-search-modal) {
+  gap: var(--cms-detail-field-gap);
+}
+.cms-modal
+  :is(.cms-substitute-search-modal, .cms-return-stock-search-modal)
+  > .cms-candidate-hint {
+  margin: 0;
+}
+.cms-modal :is(.cms-arrival-modal, .cms-sync-confirm, .cms-resolution-confirm) {
+  gap: var(--cms-detail-section-gap);
+}
+.cms-modal :is(.cms-arrival-compare-grid, .cms-arrival-impact-card) strong {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-number);
+  line-height: 1.4;
+}
+.cms-modal
+  :is(.cms-arrival-compare-grid, .cms-arrival-impact-card)
+  :is(span, em) {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+.cms-modal :is(.cms-substitute-empty-selection, .cms-substitute-selected-card) {
+  gap: 8px;
+  border-color: var(--cms-border);
+  border-radius: 12px;
+  background: var(--cms-surface-muted);
+  padding: 16px;
+}
+.cms-modal
+  :is(
+    .cms-substitute-empty-selection,
+    .cms-substitute-selected-card,
+    .cms-substitute-quantity-row,
+    .cms-receipt-wholesaler-summary
+  )
+  span {
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+.cms-modal
+  :is(
+    .cms-substitute-empty-selection,
+    .cms-substitute-selected-card,
+    .cms-receipt-wholesaler-summary
+  )
+  strong {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cms-modal :is(.cms-substitute-quantity-row, .cms-receipt-wholesaler-summary) {
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--cms-border);
+  border-radius: 12px;
+  background: var(--cms-border);
+}
+.cms-modal
+  :is(.cms-substitute-quantity-row, .cms-receipt-wholesaler-summary)
+  > div {
+  border: 0;
+  border-radius: 0;
+  background: var(--cms-surface-muted);
+  padding: 16px;
+}
+.cms-modal .cms-substitute-quantity-row > div strong {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-number);
+  line-height: 1.3;
+}
+.cms-modal .cms-connect-confirm-bar {
+  justify-content: flex-end;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  margin-top: 16px;
+}
+.cms-modal .cms-connect-confirm-bar .cms-primary {
+  width: auto;
+  min-width: 144px;
+  margin-left: auto;
+}
+.cms-modal .cms-receipt-wholesaler-options > button {
+  min-height: 56px;
+  border-bottom-color: var(--cms-border);
+  padding: 12px 16px;
+}
+.cms-modal .cms-receipt-wholesaler-options > button strong {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.5;
+}
+.cms-modal .cms-receipt-wholesaler-options > button em {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+.cms-modal .cms-receipt-wholesaler-impact strong {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+  line-height: 1.5;
+}
+.cms-modal .cms-receipt-wholesaler-impact span {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+.cms-modal .cms-receipt-wholesaler-audits > header strong {
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-section);
+}
+.cms-modal .cms-receipt-wholesaler-audits > header span,
+.cms-modal .cms-receipt-wholesaler-audit-list > p {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+.cms-modal .cms-connect-section header strong {
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-section);
+}
+.cms-modal .cms-connect-action {
+  border-color: var(--cms-border);
+  border-radius: 12px;
+  padding: 16px;
+}
+.cms-modal .cms-connect-action strong {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+}
+.cms-modal .cms-connect-action :is(span, em) {
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+/* The diagnostics dialog uses native modal behavior and the same CMS reading
+   roles; only its presentation is shared with the other dialogs. */
+.cms-shell .cms-agent-diagnostic-dialog {
+  width: min(880px, calc(100vw - 48px));
+  height: fit-content;
+  max-height: calc(100dvh - 48px);
+  border-color: var(--cms-border);
+  border-radius: 16px;
+  background: var(--cms-surface);
+  color: var(--cms-text);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+.cms-shell .cms-agent-diagnostic-dialog::backdrop {
+  background: oklch(36% 0.012 245 / 0.18);
+}
+.cms-shell .cms-agent-diagnostic-dialog-header {
+  min-height: 88px;
+  align-items: flex-start;
+  gap: 16px;
+  padding: var(--cms-detail-inset);
+}
+.cms-shell .cms-agent-diagnostic-dialog-header > div {
+  display: grid;
+  gap: 8px;
+}
+.cms-shell .cms-agent-diagnostic-dialog-header h2 {
+  margin: 0;
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-heading);
+  line-height: 1.4;
+}
+.cms-shell .cms-agent-diagnostic-dialog-header span,
+.cms-shell .cms-agent-diagnostic-summary dt,
+.cms-shell .cms-agent-diagnostic-runtime small {
+  color: var(--cms-secondary);
+  font-size: var(--font-xs);
+  font-weight: 400;
+}
+.cms-shell .cms-agent-diagnostic-close {
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+}
+.cms-shell .cms-agent-diagnostic-dialog-body {
+  display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: var(--cms-detail-section-gap);
+  padding: var(--cms-detail-inset);
+}
+.cms-shell .cms-agent-diagnostic-dialog-body > p,
+.cms-shell .cms-agent-diagnostic-summary,
+.cms-shell .cms-agent-diagnostic-runtime {
+  margin: 0;
+}
+.cms-shell .cms-agent-diagnostic-dialog-body > p,
+.cms-shell .cms-agent-diagnostic-runtime > div {
+  font-size: var(--font-sm);
+  font-weight: 400;
+}
+.cms-shell .cms-agent-diagnostic-summary dd {
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-number);
+}
+.cms-shell .cms-agent-diagnostic-summary > div {
+  border-color: var(--cms-border);
+  background: var(--cms-surface-muted);
+  padding: 16px;
+}
+.cms-shell .cms-agent-diagnostic-runtime h3 {
+  margin-bottom: 16px;
+  font-size: var(--font-md);
+  font-weight: var(--cms-weight-section);
+}
+.cms-shell .cms-agent-diagnostic-runtime strong {
+  font-weight: var(--cms-weight-emphasis);
+}
+.cms-shell .cms-agent-diagnostic-dialog-footer {
+  gap: 8px;
+  padding: var(--cms-detail-footer-block) var(--cms-detail-inset);
+  padding-bottom: calc(
+    var(--cms-detail-footer-block) + env(safe-area-inset-bottom)
+  );
+}
+.cms-shell .cms-agent-diagnostic-dialog-footer button {
+  height: var(--cms-query-control-height);
+  min-height: var(--cms-query-control-height);
+  font-size: var(--cms-font-action);
+  font-weight: var(--cms-weight-emphasis);
+}
+@media (max-width: 680px) {
+  .cms-modal .cms-candidate-search-row .cms-input {
+    flex-basis: 120px;
+  }
+  .cms-shell .cms-agent-diagnostic-dialog {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+  .cms-shell .cms-prescription-page .cms-sheet {
+    width: 100%;
+  }
+  .cms-shell .cms-detail-back-button {
+    min-height: 44px;
+  }
+  .cms-modal .cms-receipt-wholesaler-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cms-sheet {
+    width: 100%;
+    max-height: 92dvh;
+    height: 92dvh;
+  }
+  :is(.cms-sheet-header, .cms-modal-header),
+  .cms-modal.is-confirm .cms-modal-header,
+  .cms-sheet-body,
+  .cms-modal-body,
+  .cms-modal.is-confirm .cms-modal-body {
+    padding: var(--cms-detail-inset);
+  }
+  .cms-sheet-body,
+  .cms-modal-body {
+    padding-bottom: calc(var(--cms-detail-inset) + env(safe-area-inset-bottom));
+  }
+  .cms-modal-backdrop {
+    place-items: center;
+    padding: 12px;
+  }
+  .cms-modal,
+  .cms-modal.is-confirm {
+    width: 100%;
+    height: auto;
+    max-height: calc(100dvh - 24px);
+    border-radius: 24px;
+  }
+  .cms-modal-footer {
+    padding: var(--cms-detail-footer-block) var(--cms-detail-inset);
+    padding-bottom: calc(
+      var(--cms-detail-footer-block) + env(safe-area-inset-bottom)
+    );
+  }
+  :is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+    :is(
+      .cms-primary,
+      .cms-secondary,
+      .cms-confirm-button,
+      .cms-modal-secondary,
+      .cms-connect-open,
+      .cms-shortage-actions button
+    ) {
+    min-height: 44px;
+  }
+  :is(.cms-sheet, .cms-modal) :is(input, select) {
+    min-height: 44px;
+  }
+  :is(.cms-sheet, .cms-modal, .cms-shortage-detail-card) .cms-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+    .cms-field-grid
+    .span-2 {
+    grid-column: 1 / -1;
+  }
+  :is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-paper-meta {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  :is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-quantity-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-list > div {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 12px;
+  }
+  :is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-qty {
+    grid-column: 2;
+    justify-items: start;
+  }
+  :is(.cms-sheet, .cms-shortage-detail-card) .cms-prescription-line-tags {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+  .cms-shortage-detail-card {
+    padding: var(--cms-detail-inset);
+  }
+}
