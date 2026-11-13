@@ -35,7 +35,7 @@ $LastSqlOkAt = $null
 $LastApiOkAt = $null
 $RemoteCommandPollingUnavailable = $false
 $HeartbeatUnavailableUntil = $null
-$AgentVersion = "1.4.10-ps"
+$AgentVersion = "1.4.11-ps"
 . (Join-Path $PSScriptRoot "PharmFarm-AgentLifecycle.ps1")
 . (Join-Path $PSScriptRoot "PharmFarm-AgentDiagnostics.ps1")
 $RuntimeLock = $null
@@ -1677,6 +1677,69 @@ function Invoke-BootstrapSync {
 }
 
 
+function Get-PrescriptionSourceQuery {
+  param([int]$Limit = 0, [string]$Start8 = "", [string]$End8 = "", [bool]$IncludeRawQr = $false)
+
+  $top = if ($Limit -gt 0) { "TOP ($Limit)" } else { "" }
+  $order = if ($Limit -gt 0) { 'DESC' } else { 'ASC' }
+  $range = ""
+  if ($Start8 -or $End8) {
+    if ($Start8 -notmatch '^\d{8}$' -or $End8 -notmatch '^\d{8}$') { throw 'Invalid prescription source dates.' }
+    $range = "AND source.dosed_date BETWEEN '$Start8' AND '$End8'"
+  }
+  # EDB is optional QR metadata, never the candidate list. TOP (1) prevents
+  # duplicate EDB log rows from multiplying one actual prescription.
+  $qrSelect = "CAST('' AS nvarchar(max))"
+  $qrJoin = ""
+  if ($IncludeRawQr) {
+    $qrSelect = "COALESCE(qr.ps_edbBarcode, '')"
+    $qrJoin = @"
+OUTER APPLY (
+  SELECT TOP (1) e.ps_edbBarcode
+  FROM eP_ERROR_LOG.dbo.PRESCRIPT_EDB e
+  WHERE e.ps_Code COLLATE DATABASE_DEFAULT = source.ps_Code COLLATE DATABASE_DEFAULT
+  ORDER BY e.ps_Date DESC
+) qr
+"@
+  }
+  return @"
+SELECT $top
+  source.ps_Code,
+  source.ps_Date,
+  '' AS ps_CnvDef,
+  $qrSelect AS ps_edbBarcode,
+  '' AS ps_Mcode,
+  '' AS ps_Mcodetype
+FROM (
+  SELECT p.ps_code AS ps_Code, p.ps_dosdate AS ps_Date,
+    LEFT(REPLACE(REPLACE(REPLACE(CONVERT(varchar(64), p.ps_dosdate), '-', ''), '/', ''), '.', ''), 8) AS dosed_date,
+    ROW_NUMBER() OVER (PARTITION BY p.ps_code ORDER BY p.ps_dosdate DESC, p.ps_dostime DESC) AS source_row
+  FROM dbo.prescript p
+  WHERE p.ps_code IS NOT NULL AND LTRIM(RTRIM(p.ps_code)) <> ''
+) source
+$qrJoin
+WHERE source.source_row = 1
+  $range
+ORDER BY source.dosed_date $order, source.ps_Code $order
+"@
+}
+
+function Get-PrescriptionSourceRows {
+  param([object]$Config, [int]$Limit = 0, [string]$Start8 = "", [string]$End8 = "", [int]$TimeoutSeconds = 30)
+
+  $includeQr = $Config.includeRawQrText -eq $true
+  $query = Get-PrescriptionSourceQuery -Limit $Limit -Start8 $Start8 -End8 $End8 -IncludeRawQr $includeQr
+  try {
+    return Invoke-SqlQuery -SqlServer $Config.sqlServer -DbName 'eP_PHARM' -Query $query -TimeoutSeconds $TimeoutSeconds
+  } catch {
+    if (!$includeQr) { throw }
+    # Missing permissions/table for optional QR must not hide actual prescriptions.
+    Write-AgentLog 'optional EDB QR metadata unavailable; collecting actual prescription source without QR' 'WARN'
+    $query = Get-PrescriptionSourceQuery -Limit $Limit -Start8 $Start8 -End8 $End8
+    return Invoke-SqlQuery -SqlServer $Config.sqlServer -DbName 'eP_PHARM' -Query $query -TimeoutSeconds $TimeoutSeconds
+  }
+}
+
 function Get-RecentPrescriptionRows {
   param([object]$Config)
 
@@ -1692,19 +1755,7 @@ function Get-RecentPrescriptionRows {
   if ($scanRows -lt 8) { $scanRows = 8 }
   if ($scanRows -gt 500) { $scanRows = 500 }
 
-  $query = @"
-SELECT TOP ($scanRows)
-  ps_Code,
-  ps_Date,
-  ps_CnvDef,
-  ps_edbBarcode,
-  ps_Mcode,
-  ps_Mcodetype
-FROM dbo.PRESCRIPT_EDB WITH (NOLOCK)
-ORDER BY ps_Date DESC, ps_Code DESC
-"@
-
-  return Invoke-SqlQuery -SqlServer $Config.sqlServer -DbName "eP_ERROR_LOG" -Query $query -TimeoutSeconds 8
+  return Get-PrescriptionSourceRows -Config $Config -Limit $scanRows -TimeoutSeconds 8
 }
 
 function Get-PrescriptionFullScanIntervalMinutes {
@@ -1759,24 +1810,7 @@ function Get-PrescriptionRowsInRange {
   $range = Get-PrescriptionDateRange -StartDate $StartDate -EndDate $EndDate
   $start8 = $range.startDate.Replace("-", "")
   $end8 = $range.endDate.Replace("-", "")
-  $query = @"
-SELECT
-  ps_Code,
-  ps_Date,
-  ps_CnvDef,
-  ps_edbBarcode,
-  ps_Mcode,
-  ps_Mcodetype
-FROM dbo.PRESCRIPT_EDB WITH (NOLOCK)
-WHERE ps_Code IS NOT NULL
-  AND (
-    CONVERT(VARCHAR(8), ps_Date, 112) BETWEEN '$start8' AND '$end8'
-    OR LEFT(REPLACE(REPLACE(REPLACE(CONVERT(NVARCHAR(64), ps_Date), '-', ''), '/', ''), '.', ''), 8) BETWEEN '$start8' AND '$end8'
-  )
-ORDER BY ps_Date ASC, ps_Code ASC
-"@
-
-  return Invoke-SqlQuery -SqlServer $Config.sqlServer -DbName "eP_ERROR_LOG" -Query $query -TimeoutSeconds 30
+  return Get-PrescriptionSourceRows -Config $Config -Start8 $start8 -End8 $end8
 }
 
 function Get-TodayPrescriptionRows {
@@ -1814,9 +1848,13 @@ SELECT
   d.pd_extype,
   d.pd_exrow,
   d.pd_element
-FROM dbo.prsdrug d WITH (NOLOCK)
-LEFT JOIN eP_BASES.dbo.dgmast m WITH (NOLOCK)
-  ON m.dm_iscode = d.pd_iscode
+FROM dbo.prsdrug d
+OUTER APPLY (
+  SELECT TOP (1) dm_drugname
+  FROM eP_BASES.dbo.dgmast
+  WHERE dm_iscode = d.pd_iscode
+  ORDER BY dm_drugname
+) m
 WHERE d.pd_code = $codeLiteral
 ORDER BY d.pd_no
 "@
@@ -1837,7 +1875,7 @@ SELECT
   pd_extype,
   pd_exrow,
   pd_element
-FROM dbo.prsdrug WITH (NOLOCK)
+FROM dbo.prsdrug
 WHERE pd_code = $codeLiteral
 ORDER BY pd_no
 "@
@@ -1857,7 +1895,7 @@ SELECT
   0 AS pd_extype,
   0 AS pd_exrow,
   '' AS pd_element
-FROM dbo.prsdrug WITH (NOLOCK)
+FROM dbo.prsdrug
 WHERE pd_code = $codeLiteral
 ORDER BY pd_no
 "@
@@ -2083,6 +2121,9 @@ function New-PrescriptionCancellationPayload {
 
 function Save-QueueItem {
   param([object]$Envelope)
+
+  # A failed write must throw before callers persist the source snapshot hash.
+  $ErrorActionPreference = 'Stop'
 
   Ensure-Directory $QueueDir
   $path = Join-Path $QueueDir ("{0}.json" -f $Envelope.eventId)
@@ -2971,14 +3012,14 @@ function Invoke-AgentCommandAction {
     }
     "RESYNC_TODAY_PRESCRIPTIONS" {
       $summary = Queue-TodayPrescriptionOverwrite -Config $Config -ResyncRequestId $CommandId
-      return [ordered]@{ status = "COMPLETED"; message = "today prescriptions queued"; result = $summary }
+      return New-PrescriptionCollectionCommandResult -Summary $summary
     }
     "RESYNC_PRESCRIPTIONS_RANGE" {
       $payload = Get-AgentObjectValue -Object $Command -Name "payload" -DefaultValue $null
       $startDate = Convert-AgentText (Get-AgentObjectValue -Object $payload -Name "startDate" -DefaultValue "")
       $endDate = Convert-AgentText (Get-AgentObjectValue -Object $payload -Name "endDate" -DefaultValue "")
       $summary = Queue-PrescriptionRangeOverwrite -Config $Config -StartDate $startDate -EndDate $endDate -ResyncRequestId $CommandId
-      return [ordered]@{ status = "COMPLETED"; message = "prescription date range queued"; result = $summary }
+      return New-PrescriptionCollectionCommandResult -Summary $summary
     }
     "SYNC_REFERENCE_DATA" {
       $result = Invoke-AgentReferenceCommand -Config $Config -Kinds @("drug-master", "stock", "barcode", "wholesaler", "controlled-drug", "drug-price", "drug-unit")
@@ -3152,6 +3193,15 @@ function Write-State {
   Write-JsonFile -Path $StateFile -Value $state -Depth 8
 }
 
+function New-PrescriptionCollectionCommandResult {
+  param([object]$Summary)
+  $skipped = [int](Get-AgentObjectValue -Object $Summary -Name 'skipped' -DefaultValue 0)
+  if ($skipped -gt 0) {
+    return [ordered]@{ status = 'FAILED'; message = "prescription collection incomplete: skipped=$skipped; see result for reasons"; result = $Summary }
+  }
+  return [ordered]@{ status = 'COMPLETED'; message = 'actual prescriptions queued; delivery continues through the retry queue'; result = $Summary }
+}
+
 function Queue-PrescriptionRangeOverwrite {
   param(
     [object]$Config,
@@ -3168,6 +3218,7 @@ function Queue-PrescriptionRangeOverwrite {
   $prescriptionHashes = Read-SyncHashes "prescription-live"
   $queued = 0
   $skipped = 0
+  $skipReasons = New-Object System.Collections.Generic.List[object]
 
   try {
     $rows = @(Convert-DataTableRows (Get-PrescriptionRowsInRange -Config $Config -StartDate $range.startDate -EndDate $range.endDate))
@@ -3179,6 +3230,7 @@ function Queue-PrescriptionRangeOverwrite {
 
       if ([string]::IsNullOrWhiteSpace($code)) {
         $skipped += 1
+        $skipReasons.Add([ordered]@{ reason = 'MISSING_PRESCRIPTION_CODE' })
         continue
       }
 
@@ -3187,18 +3239,18 @@ function Queue-PrescriptionRangeOverwrite {
       if ($drugRows.Count -eq 0) {
         Write-AgentLog "prescription range overwrite skipped prescription=$((Get-Sha256Hex $code).Substring(0, 12)) drugs=0 requestId=$requestId" "WARN"
         $skipped += 1
+        $skipReasons.Add([ordered]@{ prescriptionRefHash = Get-Sha256Hex $code; reason = 'EMPTY_DRUG_DETAILS' })
         continue
       }
 
       $envelope = New-Payload -Config $Config -QrRow $row -DrugRows $drugRows -SyncMode "RANGE_OVERWRITE" -OverwriteExisting $true -ResyncRequestId $requestId
       $syncKey = Get-PrescriptionSyncKey $code
-      if (![string]::IsNullOrWhiteSpace($syncKey)) {
-        $prescriptionHashes[$syncKey] = Get-PrescriptionSnapshotHash -QrRow $row -DrugRows $drugRows
-      }
-
       if (Save-QueueItem $envelope) {
         $queued += 1
         Write-AgentLog "prescription range overwrite queued event=$($envelope.eventId) drugs=$($drugRows.Count) requestId=$requestId"
+      }
+      if (![string]::IsNullOrWhiteSpace($syncKey)) {
+        $prescriptionHashes[$syncKey] = Get-PrescriptionSnapshotHash -QrRow $row -DrugRows $drugRows
       }
     }
 
@@ -3213,6 +3265,10 @@ function Queue-PrescriptionRangeOverwrite {
       scanned = $rows.Count
       queued = $queued
       skipped = $skipped
+      skipReasons = $skipReasons.ToArray()
+      sourceComplete = ($skipped -eq 0)
+      source = 'eP_PHARM.prescript+prsdrug'
+      dateBasis = 'ps_dosdate'
       queueCount = (Get-QueueFiles).Count
     }
   } catch {

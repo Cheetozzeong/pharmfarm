@@ -236,7 +236,7 @@ Tray icon:
 Today prescription overwrite test:
 
 - Use this only before changing shortage/order/manual resolution statuses for the test prescriptions.
-- The agent queries today's eP_ERROR_LOG.dbo.PRESCRIPT_EDB rows and their eP_PHARM.dbo.prsdrug lines.
+- The agent queries eP_PHARM.dbo.prescript by its actual ps_dosdate and reads the corresponding dbo.prsdrug lines. EDB is optional QR metadata, not a collection prerequisite.
 - The today-row query avoids TRY_CONVERT so it can run on older EPharm SQL Server versions.
 - The payload uses syncMode=TODAY_OVERWRITE and overwriteExisting=true.
 - The server must upsert by prescriptionCode + lineNo and replace the stored prescription lines before running stock deduction again.
@@ -327,3 +327,14 @@ Prescription revision handling (1.4.10-ps):
 - 408/429/5xx/connection failures retain normal backoff. 409 is not blanket success.
 - Each observed source change gets a fresh event identity, including A -> B -> A.
 - Supported servers durably accept revisions needing review and expose them in CMS.
+
+Actual prescription source coverage (1.4.11-ps):
+
+- Live, weekly and manual range collection share the actual prescript header source.
+- Dates use prescript.ps_dosdate, not an EDB log date or the prescription-number prefix.
+- One candidate per prescription; optional EDB QR matches and drug master matches cannot multiply rows.
+- Raw QR remains opt-in; unavailable EDB metadata does not block actual prescriptions.
+- Existing source hashes and server pharmacy/prescription/line identity remain in use. Repeating a manual range request is safe for existing server deductions and can retry missing imports.
+- Empty detail rows are not sent as destructive overwrites. A manual request with skipped rows reports FAILED with sourceComplete=false and hashed skip reasons. Successfully queued rows still use the normal delivery queue.
+- COMPLETED means source collection was queued, not that the pharmacy source and server inventories are reconciled.
+- Initial baseline and confirmed cancellation behavior are retained. Historical omissions need an explicit date-range requery after updating the agent.
