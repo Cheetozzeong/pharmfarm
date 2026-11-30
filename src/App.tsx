@@ -4993,25 +4993,6 @@ function MobileApp({
       let results: ManualReceiptCandidate[] = [];
       let recent: ManualReceiptCandidate[] = [];
       let searchFailed = false;
-      const publishCandidates = () => {
-        if (!isCurrent()) return;
-        const availablePcs = new Set(
-          results
-            .filter((item) => item.receivable && item.productTotalQuantity > 0)
-            .map((item) => normalizePc(item.pc)),
-        );
-        const recommended = recent.filter(
-          (item) => item.receivable || !availablePcs.has(normalizePc(item.pc)),
-        );
-        const recommendedPcs = new Set(
-          recommended.map((item) => normalizePc(item.pc)),
-        );
-        setManualReceiptCandidates([
-          ...recommended,
-          ...results.filter((item) => !recommendedPcs.has(normalizePc(item.pc))),
-        ]);
-      };
-
       const historyParams = new URLSearchParams({ size: "30" });
       if (trimmed) historyParams.set("keyword", trimmed);
       const recentSearch = apiFetch<unknown>(`/receipts?${historyParams}`, {
@@ -5029,15 +5010,13 @@ function MobileApp({
             results,
             searchCandidates,
           );
-          publishCandidates();
         });
 
       const standardSearch = trimmed
         ? searchCandidates(trimmed)
             .then((candidates) => {
               results = candidates;
-              publishCandidates();
-            })
+                })
             .catch((error: unknown) => {
               if (!isCurrent()) return;
               searchFailed = true;
@@ -5056,6 +5035,21 @@ function MobileApp({
         setManualReceiptSearchStatus("error");
         return;
       }
+      const availablePcs = new Set(
+        results
+          .filter((item) => item.receivable && item.productTotalQuantity > 0)
+          .map((item) => normalizePc(item.pc)),
+      );
+      const recommended = recent.filter(
+        (item) => item.receivable || !availablePcs.has(normalizePc(item.pc)),
+      );
+      const recommendedPcs = new Set(
+        recommended.map((item) => normalizePc(item.pc)),
+      );
+      setManualReceiptCandidates([
+        ...recommended,
+        ...results.filter((item) => !recommendedPcs.has(normalizePc(item.pc))),
+      ]);
       setManualReceiptSearchStatus(trimmed || recent.length ? "done" : "idle");
     },
     [setApiFallback, uiPreviewMode],

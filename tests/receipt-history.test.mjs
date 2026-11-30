@@ -126,7 +126,7 @@ test("a recent QR receipt keeps the current validation block and does not use ma
   assert.equal(results[0].blockedReason, blockedReason);
 });
 
-test("recent receipt recommendation is published while the general name search is pending", async () => {
+test("recent and general receipt candidates are published together after both searches", async () => {
   let declaration;
   function visit(node) {
     if (
@@ -189,9 +189,7 @@ test("recent receipt recommendation is published while the general name search i
   const finished = search("엘도스", new AbortController().signal);
   await new Promise(setImmediate);
   assert.equal(status, "loading");
-  assert.equal(rendered.length, 1);
-  assert.equal(rendered[0].pc, eldosPackage.pc);
-  assert.equal(rendered[0].recentlyReceived, true);
+  assert.equal(rendered.length, 0);
 
   finishNameSearch([
     { ...eldosPackage, pc: "8806416019634", productTotalQuantity: 500 },
@@ -200,5 +198,6 @@ test("recent receipt recommendation is published while the general name search i
   assert.equal(status, "done");
   assert.equal(rendered.length, 2);
   assert.equal(rendered[0].pc, eldosPackage.pc);
+  assert.equal(rendered[0].recentlyReceived, true);
   assert.equal(rendered[1].productTotalQuantity, 500);
 });
