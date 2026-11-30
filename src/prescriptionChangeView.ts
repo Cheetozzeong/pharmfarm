@@ -138,8 +138,8 @@ export function prescriptionDecisionReadiness(options: {
   saving: boolean;
 }) {
   const missing: string[] = [];
-  if (!options.memo.trim()) missing.push("처리 사유 입력");
-  if (!options.confirmed) missing.push("변경 내용·실제 재고 확인 체크");
+  if (!options.memo.trim()) missing.push("처리 사유");
+  if (!options.confirmed) missing.push("재고 확인 체크");
   const commonReady =
     !options.saving && missing.length === 0 && Boolean(options.reviewToken);
   return {
@@ -147,15 +147,15 @@ export function prescriptionDecisionReadiness(options: {
     canKeep: commonReady,
     canApply: commonReady && options.canApprove === true,
     commonMessage: options.saving
-      ? "처리 중입니다. 잠시 기다려 주세요."
+      ? "처리 중…"
       : !options.reviewToken
         ? "검토 정보를 다시 불러와 주세요."
         : missing.length
           ? `${missing.join(" · ")}가 필요합니다.`
-          : "필수 확인을 완료했습니다.",
+          : "확인 완료",
     applyMessage:
       options.canApprove === true
         ? ""
-        : "수정 반영은 재고 연결을 복구한 뒤 가능합니다. 기존 처방 유지는 필수 확인 후 선택할 수 있습니다.",
+        : "수정 반영 전에 재고 연결을 복구해 주세요.",
   };
 }

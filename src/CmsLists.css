@@ -187,37 +187,6 @@
   padding-top: 0;
   padding-bottom: 0;
 }
-.cms-shell .rx-change-filters :is(input, select, button) {
-  height: var(--cms-query-control-height);
-  min-height: var(--cms-query-control-height);
-  padding-top: 0;
-  padding-bottom: 0;
-  font-size: var(--font-sm);
-  line-height: 1.4;
-}
-.cms-shell .rx-change-filters :is(input, select) {
-  font-size: var(--cms-query-input-size);
-}
-.cms-shell .rx-change-filters button {
-  font-size: var(--cms-font-action);
-  font-weight: var(--cms-weight-emphasis);
-}
-.cms-shell .rx-change-badge {
-  min-height: 28px;
-  padding: 4px 8px;
-  font-size: var(--cms-font-badge);
-  font-weight: var(--cms-weight-emphasis);
-  line-height: 20px;
-}
-.cms-shell .rx-change-filters label {
-  color: var(--cms-secondary);
-  font-size: var(--font-xs);
-  font-weight: 500;
-}
-.cms-shell .rx-change-heading h2 {
-  font-size: var(--cms-font-page-title);
-  font-weight: var(--cms-weight-heading);
-}
 .cms-shell .cms-list-page .cms-toolbar-actions {
   gap: 8px;
 }
@@ -632,57 +601,6 @@
 .cms-shell .cms-list-page .cms-th {
   background: var(--cms-surface-muted);
 }
-.cms-shell .rx-change-page {
-  gap: 0;
-  background: var(--cms-surface);
-  padding: 0;
-}
-.cms-shell .rx-change-heading {
-  padding: 20px 24px;
-  border-bottom: 1px solid var(--cms-border);
-}
-.cms-shell .rx-change-filters {
-  gap: 12px;
-  border: 0;
-  border-bottom: 1px solid var(--cms-border);
-  border-radius: 0;
-  padding: 16px 24px;
-}
-.cms-shell .rx-change-layout {
-  gap: 0;
-}
-.cms-shell :is(.rx-change-list, .rx-change-detail) {
-  border: 0;
-  border-radius: 0;
-}
-.cms-shell .rx-change-list {
-  border-right: 1px solid var(--cms-border);
-}
-.cms-shell
-  .rx-change-page
-  :is(
-    .rx-change-heading p,
-    .rx-change-filter-note,
-    .rx-change-count,
-    .rx-change-list > header > span,
-    .rx-change-list-drugs,
-    .rx-change-list-item > small
-  ) {
-  color: var(--cms-secondary);
-  font-size: var(--font-xs);
-  line-height: 1.5;
-}
-.cms-shell
-  .rx-change-page
-  :is(.rx-change-list-top strong, .rx-change-list > header strong) {
-  color: var(--cms-text);
-  font-size: var(--font-sm);
-  font-weight: var(--cms-weight-emphasis);
-}
-.cms-shell .rx-change-page .rx-change-list-item.is-selected {
-  background: var(--cms-selected);
-  box-shadow: none;
-}
 @media (max-width: 680px) {
   .cms-shell
     .cms-list-page
@@ -690,10 +608,6 @@
     background: transparent;
   }
   .cms-shell .cms-list-page:has(> .cms-shortage-layout.is-detail) {
-    padding: 16px;
-  }
-  .cms-shell .rx-change-heading,
-  .cms-shell .rx-change-filters {
     padding: 16px;
   }
 }

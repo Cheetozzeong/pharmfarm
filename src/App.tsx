@@ -6,7 +6,7 @@ import { CmsRecordHero, CmsRecordMetrics, CmsRecordSection } from "./CmsDetailPr
 import type { CmsDailyFlowItem, CmsStatusItem } from "./CmsDashboardVisuals";
 import { BoxReceiptQuantity } from "./BoxReceiptQuantity";
 import {
-  PrescriptionChangeAlert,
+  PrescriptionChangeNotifications,
   PrescriptionChangePage,
 } from "./PrescriptionChanges";
 import { AgentPrescriptionSyncCard } from "./AgentPrescriptionSyncCard";
@@ -14783,6 +14783,12 @@ function CmsApp({
           <CmsHeader
             workspaceName={authAccount?.pharmacyName || getCmsAccountDisplay(authAccount).name}
             onLogout={hasStoredAuthTokens() ? logoutCms : undefined}
+            prescriptionNotificationAccountId={
+              authAccount && canAccessCmsPage(authAccount, "prescription-changes")
+                ? authAccount.accountId
+                : undefined
+            }
+            prescriptionNotificationRefresh={changeRefresh}
             page={visiblePage}
             navigate={navigate}
             onRefresh={() => {
@@ -15069,6 +15075,7 @@ function CmsApp({
                 key={authAccount?.accountId}
                 request={apiFetch}
                 refreshKey={changeRefresh}
+                onDecision={() => setChangeRefresh((value) => value + 1)}
                 root={canAccessRootCms(authAccount)}
                 limited={authAccount?.role === "PHARMACY_LIMITED"}
               />
@@ -17883,12 +17890,16 @@ function CmsHeader({
   page,
   navigate,
   onRefresh,
+  prescriptionNotificationAccountId,
+  prescriptionNotificationRefresh,
 }: {
   workspaceName: string;
   onLogout?: () => void;
   page: CmsPage;
   navigate: (path: string) => void;
   onRefresh: () => void;
+  prescriptionNotificationAccountId?: string;
+  prescriptionNotificationRefresh: number;
 }) {
   const titles: Record<CmsPage, string> = {
     dashboard: "대시보드",
@@ -17930,7 +17941,7 @@ function CmsHeader({
     "return-reviews": "앱에서 확정되지 않은 반품을 확인하고 처리합니다.",
     wholesaler: "약국별 도매처 정보를 관리합니다.",
     prescriptions: "처방전 차감 결과와 수동 처리 항목을 확인합니다.",
-    "prescription-changes": "이팜 수정 반영과 확인이 필요한 처방을 관리합니다.",
+    "prescription-changes": "수정·취소된 처방을 확인합니다.",
     purchase: "구매 내역과 주문 기록을 확인합니다.",
   };
   return (
@@ -17980,6 +17991,14 @@ function CmsHeader({
           <PackageCheck size={17} strokeWidth={2.2} aria-hidden="true" />
           <span className="cms-header-action-label">간편 입고</span>
         </a>
+        {prescriptionNotificationAccountId && (
+          <PrescriptionChangeNotifications
+            key={prescriptionNotificationAccountId}
+            request={apiFetch}
+            navigate={navigate}
+            refreshKey={prescriptionNotificationRefresh}
+          />
+        )}
         <button
           className="cms-header-action is-refresh"
           type="button"
@@ -19002,7 +19021,6 @@ function CmsDashboard({
         </div>
       </header>
 
-      <PrescriptionChangeAlert request={apiFetch} navigate={navigate} />
       <section
         className="cms-dashboard-inventory-tasks"
         aria-labelledby="inventory-task-title"
