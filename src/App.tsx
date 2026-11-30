@@ -240,6 +240,7 @@ type ManualReceiptCandidate = {
   currentStockQuantity: number;
   receivable: boolean;
   blockedReason?: string;
+  recentlyReceived?: boolean;
 };
 
 type ManualReceiptCartItem = {
@@ -3377,6 +3378,75 @@ function blockAmbiguousManualReceiptCandidates(
   });
 }
 
+async function findRecentManualReceiptCandidates(
+  histories: CmsReceiptHistory[],
+  keyword: string,
+  candidates: ManualReceiptCandidate[],
+  searchByPc: (pc: string) => Promise<ManualReceiptCandidate[]>,
+) {
+  const query = normalizeSearchText(keyword);
+  const receipts = new Map<string, CmsReceiptHistory>();
+  for (const history of sortCmsReceiptHistories(histories)) {
+    const pc = normalizePc(history.pc);
+    if (!pc || history.receiptType !== "QR" || receipts.has(pc)) continue;
+    if (
+      ![history.drugName, pc, history.insuranceCode].some((value) =>
+        normalizeSearchText(value).includes(query),
+      )
+    ) {
+      continue;
+    }
+    receipts.set(pc, history);
+    if (receipts.size === 5) break;
+  }
+
+  return Promise.all(
+    Array.from(
+      receipts,
+      async ([pc, history]): Promise<ManualReceiptCandidate> => {
+        const insuranceCode = normalizeInsuranceCode(history.insuranceCode);
+        const matchesReceipt = (candidate: ManualReceiptCandidate) =>
+          normalizePc(candidate.pc) === pc &&
+          candidate.receivable &&
+          candidate.productTotalQuantity > 0 &&
+          Boolean(
+            candidate.drugMasterId &&
+              candidate.priceMasterId &&
+              candidate.insuranceCode,
+          ) &&
+          (!insuranceCode ||
+            normalizeInsuranceCode(candidate.insuranceCode) === insuranceCode);
+        const candidate = candidates.find(matchesReceipt);
+        if (candidate) return { ...candidate, recentlyReceived: true };
+
+        const exactCandidates = await searchByPc(pc).catch(() => []);
+        const exactCandidate = exactCandidates.find(matchesReceipt);
+        if (exactCandidate) return { ...exactCandidate, recentlyReceived: true };
+
+        const blocked = exactCandidates.find(
+          (item) => normalizePc(item.pc) === pc && !item.receivable,
+        );
+        return {
+          id: `recent:${pc}`,
+          drugMasterId: "",
+          pc,
+          insuranceCode,
+          name: history.drugName,
+          spec: blocked?.spec ?? "",
+          packageType: blocked?.packageType,
+          productTotalQuantity: blocked?.productTotalQuantity ?? 0,
+          currentStockQuantity: 0,
+          receivable: false,
+          blockedReason:
+            blocked?.blockedReason ??
+            "현재 간편 입고에 사용할 포장과 보험코드를 확인할 수 없습니다.",
+          recentlyReceived: true,
+        };
+      },
+    ),
+  );
+}
+
 function compactKoreanCurrency(value: number) {
   const amount = finiteNumber(value);
   const absAmount = Math.abs(amount);
@@ -4853,17 +4923,23 @@ function MobileApp({
   }, [setApiFallback, uiPreviewMode]);
 
   const searchManualReceiptCandidates = useCallback(
-    async (keyword: string) => {
+    async (keyword: string, signal: AbortSignal) => {
       const requestId = (manualReceiptSearchRequestRef.current += 1);
+      const isCurrent = () =>
+        !signal.aborted && requestId === manualReceiptSearchRequestRef.current;
       const trimmed = keyword.trim();
       const normalizedKeyword = normalizeSearchText(trimmed);
 
-      if (normalizedKeyword.length < 2) {
+      if (
+        normalizedKeyword.length === 1 ||
+        (!trimmed && uiPreviewMode === "stock-adjust")
+      ) {
         setManualReceiptCandidates([]);
         setManualReceiptSearchStatus(trimmed ? "short" : "idle");
         return;
       }
 
+      setManualReceiptCandidates([]);
       setManualReceiptSearchStatus("loading");
       if (uiPreviewMode === "stock-adjust") {
         const results = blockAmbiguousManualReceiptCandidates(
@@ -4886,33 +4962,72 @@ function MobileApp({
               };
             }),
         );
-        if (requestId !== manualReceiptSearchRequestRef.current) return;
+        if (!isCurrent()) return;
         setManualReceiptCandidates(results);
         setManualReceiptSearchStatus("done");
         return;
       }
 
-      try {
+      async function searchCandidates(keyword: string) {
         const params = new URLSearchParams({
-          keyword: trimmed,
+          keyword,
           size: "30",
         });
         const response = await apiFetch<unknown>(
           `/receipts/manual/candidates?${params}`,
+          { signal },
         );
+        return blockAmbiguousManualReceiptCandidates(
+          arrayPayload(response).map((item, index) =>
+            normalizeManualReceiptCandidate(item, index, stocks),
+          ),
+        );
+      }
 
-        const results = blockAmbiguousManualReceiptCandidates(
-          arrayPayload(response)
-            .map((item, index) =>
-              normalizeManualReceiptCandidate(item, index, stocks),
-            )
-            .filter((candidate) => candidate.productTotalQuantity > 0),
-        );
-        if (requestId !== manualReceiptSearchRequestRef.current) return;
+      const historyParams = new URLSearchParams({ size: "30" });
+      if (trimmed) historyParams.set("keyword", trimmed);
+      const recentHistory = apiFetch<unknown>(`/receipts?${historyParams}`, {
+        signal,
+      })
+        .then((response) =>
+          receiptHistoryPayload(response).map(normalizeCmsReceiptHistory),
+        )
+        .catch((): CmsReceiptHistory[] => []);
+
+      try {
+        const results = trimmed ? await searchCandidates(trimmed) : [];
+        if (!isCurrent()) return;
         setManualReceiptCandidates(results);
-        setManualReceiptSearchStatus("done");
+        const histories = await recentHistory;
+        if (!isCurrent()) return;
+        const recent = await findRecentManualReceiptCandidates(
+          histories,
+          trimmed,
+          results,
+          searchCandidates,
+        );
+        if (!isCurrent()) return;
+
+        const availablePcs = new Set(
+          results
+            .filter((item) => item.receivable && item.productTotalQuantity > 0)
+            .map((item) => normalizePc(item.pc)),
+        );
+        const recommended = recent.filter(
+          (item) => item.receivable || !availablePcs.has(normalizePc(item.pc)),
+        );
+        const recommendedPcs = new Set(
+          recommended.map((item) => normalizePc(item.pc)),
+        );
+        setManualReceiptCandidates([
+          ...recommended,
+          ...results.filter((item) => !recommendedPcs.has(normalizePc(item.pc))),
+        ]);
+        setManualReceiptSearchStatus(
+          trimmed || recommended.length ? "done" : "idle",
+        );
       } catch (error) {
-        if (requestId !== manualReceiptSearchRequestRef.current) return;
+        if (!isCurrent()) return;
         setManualReceiptCandidates([]);
         setManualReceiptSearchStatus("error");
         if (
@@ -9151,7 +9266,7 @@ function StocksScreen({
   searchStatus: "idle" | "short" | "loading" | "done" | "error";
   onBack?: () => void;
   onLogout: () => void;
-  onSearch: (keyword: string) => Promise<void>;
+  onSearch: (keyword: string, signal: AbortSignal) => Promise<void>;
   onSubmit: (items: ManualReceiptCartItem[]) => Promise<boolean>;
   wholesaler?: Wholesaler | null;
 }) {
@@ -9170,7 +9285,9 @@ function StocksScreen({
 
   const normalizedQuery = normalizeSearchText(query);
   const visibleCandidates = candidates.filter(
-    (candidate) => candidate.receivable && candidate.productTotalQuantity > 0,
+    (candidate) =>
+      candidate.recentlyReceived ||
+      (candidate.receivable && candidate.productTotalQuantity > 0),
   );
   const pharmacyName =
     account?.pharmacyName || account?.accountName || "파트 약사 계정";
@@ -9189,10 +9306,14 @@ function StocksScreen({
   );
 
   useEffect(() => {
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void onSearch(query);
-    }, 260);
-    return () => window.clearTimeout(timer);
+      void onSearch(query, controller.signal);
+    }, query ? 260 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [onSearch, query]);
 
   function chooseCandidate(candidate: ManualReceiptCandidate) {
@@ -9208,10 +9329,7 @@ function StocksScreen({
     setPackageCount(1);
     setSubmitState("idle");
     setView("search");
-    if (clearQuery) {
-      setQuery("");
-      void onSearch("");
-    }
+    if (clearQuery) setQuery("");
   }
 
   function addToCart() {
@@ -9273,7 +9391,6 @@ function StocksScreen({
     if (clearCart) setCart([]);
     setSelectedCandidate(null);
     setQuery("");
-    void onSearch("");
     setView("success");
   }
 
@@ -9600,7 +9717,7 @@ function StocksScreen({
         {!normalizedQuery && searchStatus === "idle" && (
           <div className="manual-receipt-search-guide">
             <span className="search-icon" />
-            <strong>검색 전에는 약품 목록을 보여주지 않아요</strong>
+            <strong>약품명을 검색해 주세요</strong>
             <p>약품명 두 글자 이상을 입력해 주세요.</p>
           </div>
         )}
@@ -9611,7 +9728,10 @@ function StocksScreen({
         )}
         {searchStatus === "loading" && (
           <div className="manual-receipt-search-note is-loading">
-            <RefreshCw size={16} className="is-spinning" /> 약품을 찾고 있어요
+            <RefreshCw size={16} className="is-spinning" />
+            {normalizedQuery
+              ? "약품을 찾고 있어요"
+              : "최근 입고 포장을 불러오는 중"}
           </div>
         )}
         {searchStatus === "error" && (
@@ -9619,12 +9739,14 @@ function StocksScreen({
             약품을 검색하지 못했습니다. 잠시 후 다시 시도해 주세요.
           </p>
         )}
-        {searchStatus === "done" && visibleCandidates.length === 0 && (
-          <div className="empty-state manual-receipt-empty">
-            <strong>검색 결과가 없어요</strong>
-            <span>제품명의 다른 부분으로 검색해 보세요.</span>
-          </div>
-        )}
+        {searchStatus === "done" &&
+          normalizedQuery &&
+          visibleCandidates.length === 0 && (
+            <div className="empty-state manual-receipt-empty">
+              <strong>검색 결과가 없어요</strong>
+              <span>제품명의 다른 부분으로 검색해 보세요.</span>
+            </div>
+          )}
         {visibleCandidates.length > 0 && (
           <div className="manual-receipt-candidates">
             {visibleCandidates.map((candidate) => (
@@ -9640,6 +9762,7 @@ function StocksScreen({
                 <div>
                   <strong>{candidate.name}</strong>
                   <span className="manual-receipt-candidate-meta">
+                    {candidate.recentlyReceived && <b>최근 입고</b>}
                     <b className={candidate.packageType ? "" : "is-missing"}>
                       {manualReceiptPackageLabel(candidate.packageType) ||
                         "포장정보 없음"}
@@ -9653,9 +9776,15 @@ function StocksScreen({
                   <em>PC {candidate.pc || "확인 필요"}</em>
                 </div>
                 <aside>
-                  <span>1통당</span>
-                  <b>{currency(candidate.productTotalQuantity)}개</b>
-                  <em>현재 총 {currency(candidate.currentStockQuantity)}개</em>
+                  {candidate.productTotalQuantity > 0 && (
+                    <>
+                      <span>1통당</span>
+                      <b>{currency(candidate.productTotalQuantity)}개</b>
+                    </>
+                  )}
+                  {candidate.receivable && (
+                    <em>현재 총 {currency(candidate.currentStockQuantity)}개</em>
+                  )}
                 </aside>
                 <ChevronRight size={20} strokeWidth={2.5} />
                 {!candidate.receivable && (

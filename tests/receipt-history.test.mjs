@@ -6,7 +6,7 @@ import ts from "typescript";
 
 const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("App.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const names = ["asRecord", "unwrapObjectPayload", "optionalText", "finiteNumber", "formatTransactionAt", "normalizeLookupSn", "normalizeSearchText", "normalizeCmsReceiptHistory", "sortCmsReceiptHistories", "receiptHistoryMatchesQuery", "receiptHistoryMatchesFilters", "receiptHistoryQuantityDetail", "receiptHistoryStatusText", "receiptHistoryStatusBadgeClass"];
+const names = ["asRecord", "unwrapObjectPayload", "optionalText", "finiteNumber", "formatTransactionAt", "normalizeLookupSn", "normalizeSearchText", "normalizeCmsReceiptHistory", "sortCmsReceiptHistories", "receiptHistoryMatchesQuery", "receiptHistoryMatchesFilters", "receiptHistoryQuantityDetail", "receiptHistoryStatusText", "receiptHistoryStatusBadgeClass", "normalizePc", "normalizeInsuranceCode", "findRecentManualReceiptCandidates"];
 const functions = names.map(name => {
   const node = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
   assert.ok(node, name);
@@ -56,4 +56,72 @@ test("manual package calculation is readable without inventing units for old rec
   assert.equal(context.receiptHistoryQuantityDetail(normalize({...manual, receiptDetail:"12통 간편 입고 (1통 1개) · PC 8806419068936"})), "12통 × 1개");
   assert.equal(context.receiptHistoryQuantityDetail(normalize({...manual, receiptDetail:null})), "간편입고 수량");
   assert.equal(context.receiptHistoryQuantityDetail(normalize(qr)), "PC 기준 재고 반영");
+});
+
+const eldosPackage = {
+  id: "eldos-30",
+  drugMasterId: "30",
+  priceMasterId: "41",
+  pc: "8806416019610",
+  insuranceCode: "641601960",
+  name: "엘도스캡슐",
+  productTotalQuantity: 30,
+  receivable: true,
+};
+
+test("recent QR receipts recover the exact 30-capsule package missing from name search", async () => {
+  const receipts = [1, 2, 3].map((id) => normalize({
+    ...qr,
+    id,
+    drugName: eldosPackage.name,
+    pc: eldosPackage.pc,
+    insuranceCode: eldosPackage.insuranceCode,
+  }));
+  const nameResults = [{
+    ...eldosPackage,
+    id: "eldos-500",
+    pc: "8806416019634",
+    productTotalQuantity: 500,
+  }];
+  const lookedUp = [];
+  const results = await context.findRecentManualReceiptCandidates(
+    receipts,
+    "엘도스캡슐",
+    nameResults,
+    async (pc) => {
+      lookedUp.push(pc);
+      return [eldosPackage];
+    },
+  );
+
+  assert.deepEqual(lookedUp, [eldosPackage.pc]);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].pc, eldosPackage.pc);
+  assert.equal(results[0].recentlyReceived, true);
+  assert.equal(results[0].productTotalQuantity * 3, 90);
+});
+
+test("a recent QR receipt keeps the current validation block and does not use manual history as a recommendation", async () => {
+  const receipt = normalize({
+    ...qr,
+    drugName: eldosPackage.name,
+    pc: eldosPackage.pc,
+    insuranceCode: eldosPackage.insuranceCode,
+  });
+  const blockedReason = "전산 보험코드를 확인해 주세요.";
+  const results = await context.findRecentManualReceiptCandidates(
+    [receipt, normalize(manual)],
+    "",
+    [],
+    async (pc) => {
+      assert.equal(pc, eldosPackage.pc);
+      return [{ ...eldosPackage, receivable: false, blockedReason }];
+    },
+  );
+
+  assert.equal(results.length, 1);
+  assert.equal(results[0].pc, eldosPackage.pc);
+  assert.equal(results[0].receivable, false);
+  assert.equal(results[0].productTotalQuantity, 30);
+  assert.equal(results[0].blockedReason, blockedReason);
 });

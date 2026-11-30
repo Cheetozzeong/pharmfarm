@@ -2483,7 +2483,9 @@ p {
   color: #aeb6bd;
 }
 
-.manual-receipt-candidate.is-blocked {
+.manual-receipt-candidates .manual-receipt-candidate.is-blocked {
+  height: auto;
+  min-height: 84px;
   grid-template-rows: auto auto;
   opacity: 1;
   background: #f5f6f7;
