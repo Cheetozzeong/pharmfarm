@@ -2329,8 +2329,7 @@ p {
   font-weight: 650;
 }
 
-.manual-receipt-search-note,
-.manual-receipt-stock-check {
+.manual-receipt-search-note {
   display: flex;
   min-height: 50px;
   align-items: center;
@@ -2342,13 +2341,6 @@ p {
   color: #68747e;
   font-size: 12px;
   font-weight: 800;
-}
-
-.manual-receipt-stock-check {
-  min-height: 36px;
-  margin-bottom: 9px;
-  background: #eef5ff;
-  color: #1460c8;
 }
 
 .manual-receipt-search-body .is-spinning,

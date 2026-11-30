@@ -125,3 +125,80 @@ test("a recent QR receipt keeps the current validation block and does not use ma
   assert.equal(results[0].productTotalQuantity, 30);
   assert.equal(results[0].blockedReason, blockedReason);
 });
+
+test("recent receipt recommendation is published while the general name search is pending", async () => {
+  let declaration;
+  function visit(node) {
+    if (
+      ts.isVariableDeclaration(node) &&
+      node.name.getText(ast) === "searchManualReceiptCandidates"
+    ) {
+      declaration = node.initializer;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  assert.ok(declaration);
+  const compiled = ts.transpileModule(declaration.getText(ast), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const receipt = normalize({
+    ...qr,
+    drugName: eldosPackage.name,
+    pc: eldosPackage.pc,
+    insuranceCode: eldosPackage.insuranceCode,
+  });
+  let finishNameSearch;
+  const nameSearch = new Promise((resolve) => {
+    finishNameSearch = resolve;
+  });
+  let rendered;
+  let status;
+  const searchContext = vm.createContext({
+    useCallback: (callback) => callback,
+    manualReceiptSearchRequestRef: { current: 0 },
+    uiPreviewMode: "",
+    stocksRef: { current: [] },
+    setApiFallback: (error) => {
+      throw error;
+    },
+    setManualReceiptCandidates: (candidates) => {
+      rendered = candidates;
+    },
+    setManualReceiptSearchStatus: (value) => {
+      status = value;
+    },
+    URLSearchParams,
+    normalizeSearchText: context.normalizeSearchText,
+    normalizePc: context.normalizePc,
+    normalizeCmsReceiptHistory: (history) => history,
+    normalizeManualReceiptCandidate: (candidate) => candidate,
+    receiptHistoryPayload: (value) => value,
+    arrayPayload: (value) => value,
+    blockAmbiguousManualReceiptCandidates: (candidates) => candidates,
+    findRecentManualReceiptCandidates: context.findRecentManualReceiptCandidates,
+    apiFetch: async (path) => {
+      if (path.startsWith("/receipts?")) return [receipt];
+      const keyword = new URLSearchParams(path.split("?")[1]).get("keyword");
+      if (keyword === eldosPackage.pc) return [eldosPackage];
+      assert.equal(keyword, "엘도스");
+      return nameSearch;
+    },
+  });
+  const search = vm.runInContext(compiled, searchContext);
+  const finished = search("엘도스", new AbortController().signal);
+  await new Promise(setImmediate);
+  assert.equal(status, "loading");
+  assert.equal(rendered.length, 1);
+  assert.equal(rendered[0].pc, eldosPackage.pc);
+  assert.equal(rendered[0].recentlyReceived, true);
+
+  finishNameSearch([
+    { ...eldosPackage, pc: "8806416019634", productTotalQuantity: 500 },
+  ]);
+  await finished;
+  assert.equal(status, "done");
+  assert.equal(rendered.length, 2);
+  assert.equal(rendered[0].pc, eldosPackage.pc);
+  assert.equal(rendered[1].productTotalQuantity, 500);
+});

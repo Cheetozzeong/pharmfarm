@@ -4415,7 +4415,10 @@ function MobileApp({
   const [stocks, setStocks] = useState<StockItem[]>(() =>
     uiPreviewMode ? initialStocks : [],
   );
-  const [stocksLoading, setStocksLoading] = useState(false);
+  const stocksRef = useRef(stocks);
+  useEffect(() => {
+    stocksRef.current = stocks;
+  }, [stocks]);
   const [stocksMessage, setStocksMessage] = useState("");
   const [manualReceiptCandidates, setManualReceiptCandidates] = useState<
     ManualReceiptCandidate[]
@@ -4902,7 +4905,6 @@ function MobileApp({
       return false;
     }
 
-    setStocksLoading(true);
     setStocksMessage("재고 목록을 불러오는 중입니다.");
     try {
       const stockData = await apiFetch<unknown>("/stocks");
@@ -4917,8 +4919,6 @@ function MobileApp({
       setStocksMessage("재고 목록을 불러오지 못했습니다.");
       setApiFallback(error);
       return false;
-    } finally {
-      setStocksLoading(false);
     }
   }, [setApiFallback, uiPreviewMode]);
 
@@ -4950,7 +4950,7 @@ function MobileApp({
               ).includes(normalizedKeyword),
             )
             .map((candidate) => {
-              const matchedStock = stocks.find(
+              const matchedStock = stocksRef.current.find(
                 (stock) =>
                   stock.insuranceCode === candidate.insuranceCode ||
                   stock.pc === candidate.pc,
@@ -4968,46 +4968,33 @@ function MobileApp({
         return;
       }
 
-      async function searchCandidates(keyword: string) {
-        const params = new URLSearchParams({
-          keyword,
-          size: "30",
-        });
-        const response = await apiFetch<unknown>(
+      const candidateRequests = new Map<
+        string,
+        Promise<ManualReceiptCandidate[]>
+      >();
+      function searchCandidates(keyword: string) {
+        const existing = candidateRequests.get(keyword);
+        if (existing) return existing;
+        const params = new URLSearchParams({ keyword, size: "30" });
+        const request = apiFetch<unknown>(
           `/receipts/manual/candidates?${params}`,
           { signal },
-        );
-        return blockAmbiguousManualReceiptCandidates(
-          arrayPayload(response).map((item, index) =>
-            normalizeManualReceiptCandidate(item, index, stocks),
+        ).then((response) =>
+          blockAmbiguousManualReceiptCandidates(
+            arrayPayload(response).map((item, index) =>
+              normalizeManualReceiptCandidate(item, index, stocksRef.current),
+            ),
           ),
         );
+        candidateRequests.set(keyword, request);
+        return request;
       }
 
-      const historyParams = new URLSearchParams({ size: "30" });
-      if (trimmed) historyParams.set("keyword", trimmed);
-      const recentHistory = apiFetch<unknown>(`/receipts?${historyParams}`, {
-        signal,
-      })
-        .then((response) =>
-          receiptHistoryPayload(response).map(normalizeCmsReceiptHistory),
-        )
-        .catch((): CmsReceiptHistory[] => []);
-
-      try {
-        const results = trimmed ? await searchCandidates(trimmed) : [];
+      let results: ManualReceiptCandidate[] = [];
+      let recent: ManualReceiptCandidate[] = [];
+      let searchFailed = false;
+      const publishCandidates = () => {
         if (!isCurrent()) return;
-        setManualReceiptCandidates(results);
-        const histories = await recentHistory;
-        if (!isCurrent()) return;
-        const recent = await findRecentManualReceiptCandidates(
-          histories,
-          trimmed,
-          results,
-          searchCandidates,
-        );
-        if (!isCurrent()) return;
-
         const availablePcs = new Set(
           results
             .filter((item) => item.receivable && item.productTotalQuantity > 0)
@@ -5023,22 +5010,55 @@ function MobileApp({
           ...recommended,
           ...results.filter((item) => !recommendedPcs.has(normalizePc(item.pc))),
         ]);
-        setManualReceiptSearchStatus(
-          trimmed || recommended.length ? "done" : "idle",
-        );
-      } catch (error) {
-        if (!isCurrent()) return;
-        setManualReceiptCandidates([]);
+      };
+
+      const historyParams = new URLSearchParams({ size: "30" });
+      if (trimmed) historyParams.set("keyword", trimmed);
+      const recentSearch = apiFetch<unknown>(`/receipts?${historyParams}`, {
+        signal,
+      })
+        .then((response) =>
+          receiptHistoryPayload(response).map(normalizeCmsReceiptHistory),
+        )
+        .catch((): CmsReceiptHistory[] => [])
+        .then(async (histories) => {
+          if (!isCurrent()) return;
+          recent = await findRecentManualReceiptCandidates(
+            histories,
+            trimmed,
+            results,
+            searchCandidates,
+          );
+          publishCandidates();
+        });
+
+      const standardSearch = trimmed
+        ? searchCandidates(trimmed)
+            .then((candidates) => {
+              results = candidates;
+              publishCandidates();
+            })
+            .catch((error: unknown) => {
+              if (!isCurrent()) return;
+              searchFailed = true;
+              if (
+                error instanceof Error &&
+                (error.message === "UNAUTHORIZED" || error.message === "FORBIDDEN")
+              ) {
+                setApiFallback(error);
+              }
+            })
+        : Promise.resolve();
+
+      await Promise.all([standardSearch, recentSearch]);
+      if (!isCurrent()) return;
+      if (searchFailed && recent.length === 0) {
         setManualReceiptSearchStatus("error");
-        if (
-          error instanceof Error &&
-          (error.message === "UNAUTHORIZED" || error.message === "FORBIDDEN")
-        ) {
-          setApiFallback(error);
-        }
+        return;
       }
+      setManualReceiptSearchStatus(trimmed || recent.length ? "done" : "idle");
     },
-    [setApiFallback, stocks, uiPreviewMode],
+    [setApiFallback, uiPreviewMode],
   );
 
   const submitManualReceipts = useCallback(
@@ -5257,7 +5277,7 @@ function MobileApp({
         normalizeAuthAccount(authData, getStoredAccessToken() ?? undefined),
       );
       setAuthAccount(currentAccount);
-      const connected = await refreshFromBackend();
+      const connected = stockAdjustWeb || (await refreshFromBackend());
       if (connected) {
         setApiState("connected");
         setApiMessage("자동 로그인됨");
@@ -6144,12 +6164,6 @@ function MobileApp({
   }, [scanCodeMode, scannerEngine]);
 
   useEffect(() => {
-    if (screen === "stocks") {
-      void loadStocks();
-    }
-  }, [loadStocks, screen]);
-
-  useEffect(() => {
     if (!cameraActive) {
       stopCamera();
       return;
@@ -6602,7 +6616,7 @@ function MobileApp({
       await login(loginId, password);
       const currentAccount = getStoredAuthAccount();
       setAuthAccount(currentAccount);
-      const connected = await refreshFromBackend();
+      const connected = stockAdjustWeb || (await refreshFromBackend());
       if (connected) {
         setApiState("connected");
         setApiMessage("로그인 완료");
@@ -6999,7 +7013,6 @@ function MobileApp({
         <StocksScreen
           account={authAccount}
           candidates={manualReceiptCandidates}
-          loading={stocksLoading}
           message={stocksMessage}
           searchStatus={manualReceiptSearchStatus}
           onBack={
@@ -9250,7 +9263,6 @@ function DoneScreen({
 function StocksScreen({
   account,
   candidates,
-  loading,
   message,
   searchStatus,
   onBack,
@@ -9261,7 +9273,6 @@ function StocksScreen({
 }: {
   account?: AuthAccount | null;
   candidates: ManualReceiptCandidate[];
-  loading: boolean;
   message: string;
   searchStatus: "idle" | "short" | "loading" | "done" | "error";
   onBack?: () => void;
@@ -9309,7 +9320,7 @@ function StocksScreen({
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void onSearch(query, controller.signal);
-    }, query ? 260 : 0);
+    }, 260);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -9708,12 +9719,6 @@ function StocksScreen({
           )}
         </div>
 
-        {loading && (
-          <p className="manual-receipt-stock-check">
-            <RefreshCw size={14} className="is-spinning" /> 현재 재고 연결 확인
-            중
-          </p>
-        )}
         {!normalizedQuery && searchStatus === "idle" && (
           <div className="manual-receipt-search-guide">
             <span className="search-icon" />
@@ -9726,7 +9731,7 @@ function StocksScreen({
             약품명을 두 글자 이상 입력해 주세요.
           </p>
         )}
-        {searchStatus === "loading" && (
+        {searchStatus === "loading" && visibleCandidates.length === 0 && (
           <div className="manual-receipt-search-note is-loading">
             <RefreshCw size={16} className="is-spinning" />
             {normalizedQuery
