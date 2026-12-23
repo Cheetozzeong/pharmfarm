@@ -120,11 +120,16 @@ export function MobileWholesalerHome({
             <Heart size={18} aria-hidden="true" />
             자주 찾는 도매상
           </h2>
-          <span>{favorites.length}곳</span>
+          {status === "ready" && <span>{favorites.length}곳</span>}
         </header>
         {status === "loading" ? (
           <p className="mobile-wholesaler-favorites-empty" role="status">
             찜한 도매상을 불러오고 있어요.
+          </p>
+        ) : status === "error" ? (
+          <p className="mobile-wholesaler-search-error" role="alert">
+            찜한 도매상을 불러오지 못했어요. 위에서 도매처를 검색해 입고를
+            진행할 수 있어요.
           </p>
         ) : visibleFavorites.length ? (
           visibleFavorites.map((item) => (
