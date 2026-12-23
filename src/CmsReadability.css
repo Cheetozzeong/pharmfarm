@@ -525,7 +525,6 @@ body:has(.cms-shell) #root {
   line-height: 1.6;
 }
 
-.cms-login-title :is(span, em),
 .cms-login-help {
   color: var(--cms-secondary);
   font-size: var(--font-sm);
@@ -840,5 +839,37 @@ body:has(.cms-shell) #root {
 
   .cms-sidebar .cms-nav-item > button {
     height: 100%;
+  }
+}
+
+/* Let the space left by the sidebar determine when header labels fit. */
+.cms-main {
+  container: workspace / inline-size;
+}
+
+@container workspace (max-width: 680px) {
+  .cms-breadcrumb .cms-breadcrumb-workspace,
+  .cms-breadcrumb > svg {
+    display: none;
+  }
+
+  .cms-header .cms-header-actions {
+    gap: 4px;
+  }
+
+  .cms-header .cms-header-action {
+    width: 44px;
+    min-height: 44px;
+    flex: 0 0 44px;
+    padding: 0;
+  }
+
+  .cms-header .cms-header-action-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

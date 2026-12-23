@@ -1683,6 +1683,15 @@ async function optionalCmsApiFetch<T>(
   }
 }
 
+function loginErrorMessage(error: unknown) {
+  if (error instanceof TypeError) {
+    return "서버에 연결할 수 없습니다. 연결 상태를 확인하고 다시 시도해 주세요.";
+  }
+  return error instanceof Error && error.message
+    ? error.message
+    : "로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+}
+
 async function login(loginId: string, password: string) {
   let data: TokenResponse;
 
@@ -1702,7 +1711,7 @@ async function login(loginId: string, password: string) {
   }
 
   if (!storeTokenResponse(data)) {
-    throw new Error("로그인 응답에 accessToken이 없습니다.");
+    throw new Error("로그인을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.");
   }
 }
 
@@ -4385,6 +4394,7 @@ function MobileApp({
   );
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
   const [authAccount, setAuthAccount] = useState<AuthAccount | null>(() =>
     uiPreviewMode === "stock-adjust"
       ? {
@@ -6604,6 +6614,8 @@ function MobileApp({
 
   async function submitLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (apiState === "checking") return;
+    setLoginError("");
     try {
       setApiState("checking");
       setApiMessage("로그인 중");
@@ -6625,9 +6637,9 @@ function MobileApp({
       setScreen("wholesaler");
     } catch (error) {
       setApiState("unauthorized");
-      setApiMessage(
-        error instanceof Error ? error.message : "로그인에 실패했습니다.",
-      );
+      const message = loginErrorMessage(error);
+      setLoginError(message);
+      setApiMessage(message);
     }
   }
 
@@ -7026,6 +7038,8 @@ function MobileApp({
 
       {screen === "account" && (
         <AccountScreen
+          checking={apiState === "checking"}
+          error={loginError}
           loginId={loginId}
           password={password}
           stockAdjustOnly={stockAdjustWeb}
@@ -7035,7 +7049,9 @@ function MobileApp({
           onLoginId={setLoginId}
           onPassword={setPassword}
           onSubmit={submitLogin}
-          onInquiry={navigate ? () => navigate("/introduce") : undefined}
+          onInquiry={
+            navigate ? () => navigate("/introduce#inquiry-form") : undefined
+          }
         />
       )}
 
@@ -7619,9 +7635,12 @@ function WholesalerScreen({
   const hasPreservedQueue = preservedQueueCount > 0;
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [requestedQuery, setRequestedQuery] = useState("");
   const normalizedQuery = normalizeSearchText(query);
   const canSearch = normalizedQuery.length >= 2;
   const hasQuery = query.trim().length > 0;
+  // Hide earlier matches during the debounce interval, before the next request starts.
+  const resultStatus = query === requestedQuery ? searchStatus : "loading";
   const favorites = useWholesalerFavorites(
     favoriteScope,
     !manualOnly,
@@ -7650,11 +7669,13 @@ function WholesalerScreen({
 
   useEffect(() => {
     if (!canSearch) {
+      setRequestedQuery(query);
       onSearch(query);
       return;
     }
 
     const timer = window.setTimeout(() => {
+      setRequestedQuery(query);
       onSearch(query);
     }, 250);
 
@@ -7670,7 +7691,7 @@ function WholesalerScreen({
           ref={searchInputRef}
           autoFocus={manualOnly}
           aria-label="도매처 이름 검색"
-          placeholder="도매처 이름 검색"
+          placeholder="도매처 이름 2글자 이상 검색"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -7691,7 +7712,8 @@ function WholesalerScreen({
         {!manualOnly && !hasQuery && (
           <MobileWholesalerHome
             favorites={favoriteItems}
-            status={favorites.status}
+            status={favorites.retrying ? "retrying" : favorites.status}
+            onRetry={favorites.retry}
             pendingIds={favorites.pendingIds}
             pendingId={pendingId}
             onChoose={onChoose}
@@ -7700,39 +7722,32 @@ function WholesalerScreen({
             onRecentStock={onRecentStock}
           />
         )}
-        {selected && manualOnly && !hasQuery && (
-          <div className="selected-wholesaler">
-            <span>선택됨</span>
-            <strong>{selected.name}</strong>
-            <em>{selected.meta}</em>
-          </div>
-        )}
-        {hasQuery && (
-          <div className="section-label" role="status">
-            검색 결과{" "}
-            {canSearch && searchStatus === "done" ? searchResults.length : 0}
-          </div>
-        )}
         {!canSearch && (hasQuery || manualOnly) && (
-          <div className="empty-state compact">
-            <strong>2글자 이상 검색하세요</strong>
-          </div>
+          <p className="section-label" role="status">
+            도매처 이름을 2글자 이상 입력해 주세요.
+          </p>
         )}
         {canSearch && (
           <>
-            {searchStatus === "loading" && (
-              <div className="empty-state compact">
-                <strong>검색 중</strong>
-                <span>도매처 목록을 불러오고 있습니다.</span>
-              </div>
-            )}
-            {searchStatus === "error" && (
-              <p className="mobile-wholesaler-search-error" role="alert">
-                도매처를 불러오지 못했어요. 연결 상태를 확인하고 다시 검색해
-                주세요.
+            {resultStatus === "loading" && (
+              <p className="section-label" role="status">
+                도매처를 검색하고 있어요.
               </p>
             )}
-            {searchStatus === "done" &&
+            {resultStatus === "done" && (
+              <div className="section-label" role="status">
+                검색 결과 {searchResults.length}곳
+              </div>
+            )}
+            {resultStatus === "error" && (
+              <p className="mobile-wholesaler-search-error" role="alert">
+                도매처를 불러오지 못했어요. 연결 상태를 확인해 주세요.
+                <button type="button" onClick={() => onSearch(query)}>
+                  다시 검색
+                </button>
+              </p>
+            )}
+            {resultStatus === "done" &&
               searchResults.map((wholesaler) =>
                 manualOnly ? (
                   <ChoiceRow
@@ -7757,36 +7772,25 @@ function WholesalerScreen({
                   />
                 ),
               )}
-            {searchStatus === "done" && searchResults.length === 0 && (
+            {resultStatus === "done" && searchResults.length === 0 && (
               <div className="empty-state compact">
                 <strong>검색 결과가 없습니다</strong>
-                <span>도매처 등록과 수정은 관리자페이지에서 진행합니다.</span>
+                <span>
+                  다른 이름으로 검색하거나 관리자 페이지에서 도매처를 등록해 주세요.
+                </span>
               </div>
             )}
           </>
         )}
-        {selected && !manualOnly && !hasQuery && (
-          <button
-            className="manual-receipt-entry-card"
-            type="button"
-            onClick={onManualReceipt}
-          >
-            <span>
-              <PackageCheck size={22} strokeWidth={2.4} />
-            </span>
-            <div>
-              <strong>QR 없이 간편 입고</strong>
-              <em>약품명을 검색하고 들어온 통 수만 입력하세요.</em>
-            </div>
-            <ChevronRight size={19} strokeWidth={2.5} />
-          </button>
-        )}
       </section>
       <BottomBar stack>
-        {selected && !manualOnly && (
-          <div className="mobile-wholesaler-selected-summary">
+        {selected && (
+          <div className="mobile-wholesaler-selected-summary" role="status">
             <span>선택한 도매처</span>
-            <strong>{selected.name}</strong>
+            <strong>
+              {selected.name}
+              {manualOnly && selected.meta && <small>{selected.meta}</small>}
+            </strong>
           </div>
         )}
         <button
@@ -7795,17 +7799,37 @@ function WholesalerScreen({
           disabled={!selected}
           onClick={manualOnly ? onManualReceipt : handleStart}
         >
-          {hasPreservedQueue
-            ? "이 도매처로 전체 목록 변경"
-            : "이 도매처로 입고 시작"}
+          {selected && !hasPreservedQueue && !manualOnly && (
+            <ScanLine size={20} aria-hidden="true" />
+          )}
+          {!selected
+            ? "입고할 도매처를 선택해 주세요"
+            : hasPreservedQueue
+              ? "이 도매처로 전체 목록 변경"
+              : manualOnly
+                ? "간편 입고 시작"
+                : "이 도매처로 입고 시작"}
         </button>
-        <button
-          className={`secondary-btn ${manualOnly ? "manual-only-hidden" : ""}`}
-          type="button"
-          onClick={onReturnFirst}
-        >
-          반품 먼저 하기
-        </button>
+        {!manualOnly && (
+          <div className="mobile-wholesaler-actions">
+            {selected && (
+              <button
+                className="secondary-btn"
+                type="button"
+                onClick={onManualReceipt}
+              >
+                QR 없이 간편 입고
+              </button>
+            )}
+            <button
+              className="secondary-btn"
+              type="button"
+              onClick={onReturnFirst}
+            >
+              반품 먼저 하기
+            </button>
+          </div>
+        )}
       </BottomBar>
       {confirmOpen && selected && (
         <div
@@ -9813,6 +9837,8 @@ function StocksScreen({
 }
 
 function AccountScreen({
+  checking,
+  error,
   loginId,
   password,
   stockAdjustOnly = false,
@@ -9822,6 +9848,8 @@ function AccountScreen({
   onPassword,
   onSubmit,
 }: {
+  checking: boolean;
+  error: string;
   loginId: string;
   password: string;
   stockAdjustOnly?: boolean;
@@ -9855,6 +9883,7 @@ function AccountScreen({
             <label>
               <span>약국 아이디</span>
               <input
+                required
                 autoComplete="username"
                 value={loginId}
                 onChange={(event) => onLoginId(event.target.value)}
@@ -9863,21 +9892,31 @@ function AccountScreen({
             <label>
               <span>비밀번호</span>
               <input
+                required
                 autoComplete="current-password"
                 type="password"
                 value={password}
                 onChange={(event) => onPassword(event.target.value)}
               />
             </label>
-            <button className="primary-btn" type="submit">
-              로그인
+            {error && (
+              <p className="login-error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="primary-btn" type="submit" disabled={checking}>
+              {checking ? "로그인 중…" : "로그인"}
             </button>
             <div className="login-links">
-              <span>비밀번호 찾기</span>
-              <i />
-              <button type="button" onClick={onInquiry}>
-                약국 등록 문의
-              </button>
+              <details>
+                <summary>비밀번호 찾기</summary>
+                비밀번호 변경은 팜팜 관리자에게 요청해 주세요.
+              </details>
+              {onInquiry && (
+                <button type="button" onClick={onInquiry}>
+                  약국 등록 문의
+                </button>
+              )}
             </div>
           </form>
         </div>
@@ -11326,10 +11365,19 @@ function IntroductionLanding({
     setDraft((current) => ({ ...current, ...patch }));
   }
 
+  useEffect(() => {
+    if (window.location.hash === "#inquiry-form") {
+      const form = document.getElementById("inquiry-form");
+      form?.focus({ preventScroll: true });
+      form?.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  }, []);
+
   function scrollToInquiry() {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document
       .getElementById("inquiry-form")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      ?.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "start" });
   }
 
   async function submitInquiry(event: FormEvent<HTMLFormElement>) {
@@ -11536,7 +11584,7 @@ function IntroductionLanding({
         </div>
       </section>
 
-      <section className="introduce-inquiry" id="inquiry-form">
+      <section className="introduce-inquiry" id="inquiry-form" tabIndex={-1}>
         <div className="introduce-inquiry-copy">
           <span className="introduce-kicker">도입 문의</span>
           <h2>우리 약국에서도 쓸 수 있는지 확인해 보세요</h2>
@@ -13486,11 +13534,7 @@ function CmsApp({
     } catch (error) {
       setCmsReady(true);
       setApiState("unauthorized");
-      setApiMessage(
-        error instanceof Error
-          ? error.message
-          : "관리자 로그인에 실패했습니다.",
-      );
+      setApiMessage(loginErrorMessage(error));
     }
   }
 
@@ -14747,6 +14791,7 @@ function CmsApp({
   if (apiState === "unauthorized" || (isCmsLoginRoute && !hasCmsSession)) {
     return (
       <CmsLoginPage
+        onInquiry={() => navigate("/introduce#inquiry-form")}
         apiMessage={apiMessage}
         apiState={apiState}
         loginId={loginId}
@@ -18666,6 +18711,7 @@ function CmsAccountPage({
 }
 
 function CmsLoginPage({
+  onInquiry,
   apiMessage,
   apiState,
   loginId,
@@ -18674,6 +18720,7 @@ function CmsLoginPage({
   onPassword,
   onSubmit,
 }: {
+  onInquiry: () => void;
   apiMessage: string;
   apiState: ApiState;
   loginId: string;
@@ -18710,15 +18757,19 @@ function CmsLoginPage({
         <form className="cms-login-card" onSubmit={onSubmit}>
           <BrandLockup className="cms-login-logo" />
           <div className="cms-login-title">
-            <strong>운영자 로그인</strong>
-            <span>약국 관리자 계정으로 로그인하세요</span>
-            <em>
-              {apiStateLabel(apiState)} · {apiMessage || "로그인이 필요합니다."}
-            </em>
+            <h1>약국 관리자 로그인</h1>
+            {apiState === "unauthorized" &&
+              apiMessage &&
+              apiMessage !== "관리자 로그인이 필요합니다." && (
+                <p className="login-error" role="alert">
+                  {apiMessage}
+                </p>
+              )}
           </div>
           <label>
             <span>아이디</span>
             <input
+              required
               autoComplete="username"
               value={loginId}
               onChange={(event) => onLoginId(event.target.value)}
@@ -18727,6 +18778,7 @@ function CmsLoginPage({
           <label>
             <span>비밀번호</span>
             <input
+              required
               autoComplete="current-password"
               type="password"
               value={password}
@@ -18742,7 +18794,9 @@ function CmsLoginPage({
           </button>
           <div className="cms-login-help">
             <span>계정이 없으신가요?</span>
-            <strong>약국 등록 문의</strong>
+            <button type="button" onClick={onInquiry}>
+              약국 등록 문의
+            </button>
           </div>
         </form>
       </div>
@@ -20068,39 +20122,40 @@ function CmsInventoryPage({
                   direction={sortDirection}
                 />
               </button>
-              <span>가격</span>
+              <span className="cms-stock-code">보험코드</span>
+              <span className="cms-stock-price">단가</span>
               <button
                 className={`cms-sort-header ${
                   sortKey === "quantity" ? "is-active" : ""
                 }`}
                 type="button"
                 aria-label={stockSortAriaLabel(
-                  "보유수량",
+                  "보유 수량",
                   "quantity",
                   sortKey,
                   sortDirection,
                 )}
                 title={stockSortAriaLabel(
-                  "보유수량",
+                  "보유 수량",
                   "quantity",
                   sortKey,
                   sortDirection,
                 )}
                 onClick={() => onSort("quantity")}
               >
-                보유수량
+                보유 수량
                 <StockSortIcon
                   active={sortKey === "quantity"}
                   direction={sortDirection}
                 />
               </button>
-              <span>예상금액</span>
-              <span>매칭</span>
+              <span>예상 금액</span>
+              <span className="cms-stock-match">매칭</span>
             </div>
             {stockPagination.items.map((stock) => (
               <button
                 key={stock.id}
-                className={`cms-tr ${selectedStock?.id === stock.id ? "is-selected" : ""}`}
+                className={`cms-tr ${sheetMode && sheetStockId === stock.id ? "is-selected" : ""}`}
                 type="button"
                 onClick={() => {
                   onSelect(stock.id);
@@ -20138,15 +20193,33 @@ function CmsInventoryPage({
                       향정
                     </span>
                   )}
+                  {((isVirtualStock(stock) && stock.price <= 0) ||
+                    (stock.matchStatus !== "VIRTUAL" &&
+                      statusClass(stock.matchStatus) !== "normal")) && (
+                    <span
+                      className={`cms-compact-match cms-badge ${statusClass(stock.matchStatus)}`}
+                    >
+                      {isVirtualStock(stock) && stock.price <= 0
+                        ? "가격 필요"
+                        : statusText(stock.matchStatus)}
+                    </span>
+                  )}
                 </div>
-                <span data-label="가격">{currency(stock.price)}원</span>
-                <span data-label="보유 수량">{stock.quantity}</span>
+                <span className="cms-stock-code">
+                  {formatInsuranceCodeForDisplay(stock.insuranceCode)}
+                </span>
+                <span className="cms-stock-price" data-label="단가">
+                  {currency(stock.price)}원
+                </span>
+                <span data-label="보유 수량" className="cms-stock-count">
+                  {currency(stock.quantity)}개
+                </span>
                 <span data-label="예상 금액">
                   {currency(stock.quantity * stock.price)}원
                 </span>
                 <span
                   data-label="매칭"
-                  className={`cms-badge ${statusClass(stock.matchStatus)}`}
+                  className={`cms-stock-match cms-badge ${statusClass(stock.matchStatus)}`}
                 >
                   {isVirtualStock(stock) && stock.price <= 0
                     ? "가격 필요"
@@ -26636,23 +26709,34 @@ function CmsReceiptHistoryPage({
             }`}
           >
             <div className="cms-receipt-history-row cms-th">
-              <span>약품 · 보험코드</span>
-              <span>입고일시</span>
-              {canLookupByPharmacyId && <span>약국</span>}
-              <span>도매처</span>
-              <span>재고 반영</span>
-              <span>반품 가능</span>
-              <span>상태</span>
-              <span>상세</span>
+              <span>
+                약품명<span className="cms-receipt-code"> · 보험코드</span>
+              </span>
+              <span className="cms-col-date">입고일시</span>
+              {canLookupByPharmacyId && (
+                <span className="cms-col-pharmacy">약국</span>
+              )}
+              <span className="cms-col-supplier">도매처</span>
+              <span className="cms-col-added">재고 반영</span>
+              <span className="cms-col-returnable">반품 가능</span>
+              <span className="cms-col-state">상태</span>
+              <span className="cms-col-detail">상세</span>
             </div>
             {pagination.items.map((history) => (
               <div className="cms-receipt-history-row" key={history.id}>
                 <strong data-label="약품">
                   {history.drugName}
-                  <em>
+                  <em className="cms-receipt-code">
                     {formatInsuranceCodeForDisplay(history.insuranceCode) ||
                       "-"}
                   </em>
+                  <em className="cms-compact-date">{history.receivedAt}</em>
+                  {canLookupByPharmacyId && (
+                    <em className="cms-compact-pharmacy">
+                      {history.pharmacyName || "약국"} #
+                      {history.pharmacyId || appliedFilters.pharmacyId}
+                    </em>
+                  )}
                 </strong>
                 <span data-label="입고일시">
                   {history.receivedAt}
@@ -26691,14 +26775,23 @@ function CmsReceiptHistoryPage({
                   className="cms-receipt-quantity-cell"
                 >
                   <b>{currency(history.productTotalQuantity)}개</b>
-                  <em title={history.receiptDetail}>
-                    {receiptHistoryQuantityDetail(history)}
-                  </em>
+                  {history.receiptType === "MANUAL" &&
+                    history.receiptDetail && (
+                      <em title={history.receiptDetail}>
+                        {receiptHistoryQuantityDetail(history)}
+                      </em>
+                    )}
                 </span>
-                <b data-label="반품 가능">
+                <b data-label="반품 가능" className="cms-returnable-count">
                   {history.receiptType === "MANUAL"
                     ? "대상 아님"
                     : `${currency(history.returnableQuantity)}개`}
+                  {receiptHistoryStatusBadgeClass(history.status) !==
+                    "normal" && (
+                    <em className="cms-compact-state">
+                      {receiptHistoryStatusText(history.status)}
+                    </em>
+                  )}
                 </b>
                 <span
                   data-label="상태"
@@ -26714,7 +26807,8 @@ function CmsReceiptHistoryPage({
                   aria-label={`${history.drugName} 입고 상세 보기`}
                   onClick={() => setDetailHistory(history)}
                 >
-                  상세 <ChevronRight size={14} aria-hidden="true" />
+                  <span>상세</span>{" "}
+                  <ChevronRight size={16} aria-hidden="true" />
                 </button>
               </div>
             ))}

@@ -40,6 +40,7 @@ export function useWholesalerFavorites(
     api && enabled ? "loading" : "ready",
   );
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
+  const [retryCount, setRetryCount] = useState(0);
   const pending = useRef(new Set<string>());
   const controller = useRef<AbortController | null>(null);
   const toast = useToast();
@@ -89,7 +90,13 @@ export function useWholesalerFavorites(
       if (!abort.signal.aborted) setStatus("error");
     });
     return () => abort.abort();
-  }, [api, enabled, scope, key, legacyPharmacyId]);
+  }, [api, enabled, scope, key, legacyPharmacyId, retryCount]);
+
+  const retry = () => {
+    if (status !== "error" || pending.current.size > 0) return;
+    setStatus("loading");
+    setRetryCount((count) => count + 1);
+  };
 
   const toggle = async (item: FavoriteWholesaler) => {
     if (!key) {
@@ -122,5 +129,6 @@ export function useWholesalerFavorites(
       if (!signal.aborted) setPendingIds(new Set(pending.current));
     }
   };
-  return { items, status, pendingIds, toggle };
+  const retrying = status === "loading" && retryCount > 0;
+  return { items, status, pendingIds, toggle, retry, retrying };
 }

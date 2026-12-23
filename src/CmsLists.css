@@ -376,31 +376,6 @@
 }
 
 @media (min-width: 681px) {
-  .cms-shell
-    .cms-list-page
-    .cms-table.inventory
-    .cms-th
-    > :is(:nth-child(2), :nth-child(3), :nth-child(4)) {
-    justify-content: flex-end;
-    text-align: right;
-  }
-  .cms-shell .cms-list-page .cms-table.inventory .cms-th > :nth-child(5) {
-    justify-content: flex-start;
-    text-align: left;
-  }
-  .cms-shell
-    .cms-list-page
-    .cms-receipt-history-table:not(.is-root-lookup)
-    .cms-th
-    > :is(:nth-child(4), :nth-child(5)),
-  .cms-shell
-    .cms-list-page
-    .cms-receipt-history-table.is-root-lookup
-    .cms-th
-    > :is(:nth-child(5), :nth-child(6)) {
-    justify-content: flex-end;
-    text-align: right;
-  }
   .cms-shell .cms-list-page .cms-th > * {
     min-height: 32px;
   }
@@ -426,25 +401,7 @@
     min-height: 0;
   }
   .cms-shell .cms-list-page .cms-table.inventory {
-    min-width: 620px;
-  }
-  .cms-shell .cms-list-page .cms-table.inventory .cms-tr {
-    grid-template-columns:
-      minmax(240px, 2.6fr) minmax(88px, 1fr) minmax(88px, 1fr)
-      minmax(128px, 1.3fr) minmax(88px, 0.8fr);
-    min-height: 64px;
-  }
-  .cms-shell
-    .cms-list-page
-    .cms-table.inventory
-    .cms-stock-name-cell
-    .cms-stock-identity
-    > strong {
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-  .cms-shell .cms-list-page .cms-table.inventory .cms-th {
-    min-height: 36px;
+    min-width: 0;
   }
   .cms-shell
     .cms-list-page
@@ -471,22 +428,7 @@
     padding-bottom: 0;
   }
   .cms-shell .cms-list-page .cms-receipt-history-table {
-    min-width: 900px;
-  }
-  .cms-shell .cms-list-page .cms-receipt-history-row {
-    grid-template-columns: minmax(220px, 1fr) 148px 144px 108px 88px 88px 72px;
-  }
-  .cms-shell .cms-list-page .cms-receipt-history-table.is-root-lookup {
-    min-width: 1020px;
-  }
-  .cms-shell .cms-list-page .is-root-lookup .cms-receipt-history-row {
-    grid-template-columns:
-      minmax(220px, 1fr)
-      148px 108px 144px 108px 88px 88px 72px;
-  }
-  .cms-shell .cms-list-page .cms-receipt-history-row > strong {
-    white-space: normal;
-    line-height: 1.5;
+    min-width: 0;
   }
   .cms-shell .cms-list-page .cms-prescription-list-controls {
     display: flex;
@@ -540,9 +482,6 @@
     background: transparent;
     padding: 0;
   }
-  .cms-shell .cms-inventory-page .cms-stock-name-cell {
-    grid-column: 1 / -1;
-  }
   .cms-shell .cms-list-page .cms-list-tabs {
     gap: 16px;
     padding: 0 16px;
@@ -563,21 +502,6 @@
   }
   .cms-shell .cms-list-page .cms-kpi strong {
     font-size: var(--font-md);
-  }
-  .cms-shell
-    .cms-list-page
-    .cms-receipt-history-row
-    > strong[data-label="약품"] {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--cms-border);
-  }
-  .cms-shell
-    .cms-list-page
-    .cms-receipt-history-row
-    > strong[data-label="약품"]::before {
-    display: none;
   }
   .cms-shell .cms-inventory-page .cms-stock-name-cell::before {
     display: none;
@@ -748,5 +672,464 @@
 @media (min-width: 1440px) {
   .cms-shell .cms-list-page {
     --cms-list-summary-row-height: 52px;
+  }
+}
+
+/* Zoom can leave a narrow workspace even when desktop media queries match. */
+@media (min-width: 681px) {
+  @container workspace (max-width: 980px) {
+    .cms-shell .cms-list-page .cms-kpis.compact > .cms-kpi {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+      block-size: auto;
+    }
+  }
+
+  @container workspace (max-width: 680px) {
+    .cms-shell .cms-list-page .cms-kpis.compact {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: 16px;
+    }
+
+    .cms-shell .cms-list-page .cms-kpis.compact > .cms-kpi {
+      min-block-size: 44px;
+      padding-inline: 16px;
+    }
+
+    .cms-shell .cms-list-page .cms-kpis.compact > .cms-kpi:nth-child(odd) {
+      border-left: 0;
+      padding-left: 0;
+    }
+
+    .cms-shell .cms-list-page .cms-prescription-list-controls {
+      height: auto;
+      flex-wrap: wrap;
+    }
+
+    .cms-shell .cms-list-page .cms-prescription-list-controls .cms-search {
+      flex-basis: 100%;
+      max-width: none;
+    }
+
+    .cms-shell
+      .cms-list-page
+      .cms-prescription-list-controls
+      .cms-list-search-state {
+      flex-basis: 100%;
+      margin: 0;
+      padding: 0;
+      text-align: left;
+      white-space: normal;
+    }
+  }
+}
+
+/* Keep identifiers near the medicine and line up comparable figures. */
+.cms-shell .cms-inventory-page .inventory .cms-stock-identity {
+  gap: 2px;
+  overflow: visible;
+  white-space: normal;
+}
+.cms-shell .cms-inventory-page .inventory .cms-stock-identity strong,
+.cms-shell .cms-receipt-history-page .cms-receipt-history-row > strong {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.cms-shell .cms-inventory-page .cms-stock-identity > small,
+.cms-shell .cms-receipt-history-page .cms-receipt-history-row > strong em {
+  margin: 0;
+  letter-spacing: 0;
+}
+.cms-shell
+  .cms-inventory-page
+  .inventory
+  .cms-tr:not(.cms-th)
+  > .cms-stock-count {
+  color: var(--cms-text);
+  font-weight: var(--cms-weight-number);
+}
+.cms-shell .cms-receipt-history-page .cms-receipt-wholesaler-cell > span {
+  color: var(--cms-text);
+  font-size: var(--font-sm);
+  font-weight: 450;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.cms-shell .cms-receipt-history-page .cms-receipt-wholesaler-cell > button {
+  font-size: var(--font-xs);
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@container workspace (max-width: 680px) {
+  .cms-shell
+    .cms-inventory-page
+    .cms-toolbar:not(:has(.cms-inventory-sync-button)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .cms-shell .cms-inventory-page .cms-toolbar .cms-inventory-create-button {
+    padding-inline: 12px;
+  }
+}
+
+.cms-shell
+  .cms-list-page
+  :is(
+    .cms-compact-match,
+    .cms-compact-date,
+    .cms-compact-pharmacy,
+    .cms-compact-state
+  ) {
+  display: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container workspace (max-width: 879px) {
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-row
+    b
+    .cms-compact-state {
+    display: block;
+  }
+}
+
+/* Headers and records always share tracks. Narrow lists keep numeric columns. */
+.cms-shell
+  .cms-list-page
+  :is(.inventory .cms-tr, .cms-receipt-history-table .cms-receipt-history-row) {
+  display: grid;
+  align-items: center;
+  grid-template-columns: var(--columns);
+  gap: 0 16px;
+  min-height: 48px;
+  padding-block: 4px;
+  padding-inline: var(--record-inline, var(--cms-workspace-inset));
+  font-variant-numeric: tabular-nums;
+}
+.cms-shell
+  .cms-list-page
+  :is(
+    .inventory .cms-tr,
+    .cms-receipt-history-table .cms-receipt-history-row
+  ).cms-th {
+  position: sticky;
+  top: 0;
+  min-height: 44px;
+  padding-block: 0;
+  padding-inline: var(--record-inline, var(--cms-workspace-inset));
+  box-shadow: none;
+  border-bottom: 1px solid var(--cms-border);
+}
+.cms-shell
+  .cms-list-page
+  :is(
+    .inventory .cms-tr,
+    .cms-receipt-history-table .cms-receipt-history-row
+  ).cms-th
+  > * {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  padding: 0;
+}
+.cms-shell .cms-list-page .inventory .cms-tr > *::after,
+.cms-shell .cms-list-page .inventory .cms-th::before,
+.cms-shell
+  .cms-list-page
+  :is(.inventory .cms-tr, .cms-receipt-history-row)
+  > [data-label]::before {
+  display: none;
+}
+.cms-shell .cms-list-page .inventory .cms-tr > :not(.cms-badge),
+.cms-shell
+  .cms-list-page
+  .cms-receipt-history-row
+  > [data-label]:not(.cms-badge) {
+  grid-column: auto;
+  min-width: 0;
+  padding: 0;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.cms-shell
+  .cms-list-page
+  .inventory
+  .cms-tr
+  > :is(.cms-stock-price, .cms-stock-count, [data-label="예상 금액"]),
+.cms-shell
+  .cms-list-page
+  .inventory
+  .cms-tr.cms-th
+  > :nth-child(n + 3):not(:last-child),
+.cms-shell
+  .cms-list-page
+  .cms-receipt-history-table
+  .cms-receipt-history-row
+  > :is(
+    .cms-col-added,
+    .cms-col-returnable,
+    .cms-receipt-quantity-cell,
+    .cms-returnable-count
+  ) {
+  justify-content: end;
+  text-align: right;
+}
+.cms-shell
+  .cms-list-page
+  :is(.inventory .cms-tr, .cms-receipt-history-table .cms-receipt-history-row)
+  > :is(.cms-badge, .cms-stock-match, .cms-col-state, .cms-col-detail) {
+  justify-content: center;
+  justify-self: center;
+  align-self: center;
+  margin: 0;
+  text-align: center;
+  white-space: normal;
+}
+.cms-shell
+  .cms-list-page
+  :is(.inventory .cms-tr, .cms-receipt-history-table .cms-receipt-history-row)
+  > .cms-badge.normal {
+  color: var(--cms-secondary);
+  background: transparent;
+  padding: 0;
+  font-weight: 450;
+}
+.cms-shell .cms-inventory-page .inventory {
+  --columns: minmax(0, 2.5fr) 1fr 0.9fr 1fr 1.15fr 76px;
+}
+.cms-shell .cms-inventory-page .inventory .cms-th button {
+  min-height: 44px;
+}
+.cms-shell .cms-inventory-page .inventory .cms-tr .cms-stock-name-cell {
+  display: flex;
+}
+.cms-shell .cms-inventory-page .inventory .cms-stock-identity {
+  flex: 0 1 auto;
+}
+.cms-shell .cms-inventory-page .inventory .cms-stock-identity small {
+  display: none;
+}
+.cms-shell
+  .cms-inventory-page
+  .inventory
+  .cms-stock-name-cell
+  .cms-stock-identity
+  strong {
+  padding: 0;
+}
+.cms-shell .cms-receipt-history-page .cms-receipt-history-table {
+  --columns: minmax(0, 2fr) minmax(124px, 1.1fr) var(--pharmacy,)
+    minmax(108px, 1.25fr) minmax(72px, 0.8fr) minmax(72px, 0.8fr) 76px 52px;
+  min-width: 0;
+}
+.cms-shell .cms-receipt-history-page .cms-receipt-history-table.is-root-lookup {
+  --pharmacy: minmax(84px, 1fr);
+}
+.cms-shell
+  .cms-receipt-history-page
+  .cms-receipt-history-row
+  .cms-receipt-detail-button,
+.cms-shell
+  .cms-receipt-history-page
+  .cms-receipt-history-row
+  .cms-receipt-wholesaler-cell
+  button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.cms-shell
+  .cms-receipt-history-page
+  .cms-receipt-history-row
+  .cms-receipt-detail-button {
+  background: transparent;
+}
+.cms-shell
+  .cms-receipt-history-page
+  .cms-receipt-history-row
+  .cms-receipt-detail-button
+  span {
+  font-weight: 500;
+  color: inherit;
+}
+.cms-shell
+  .cms-receipt-history-page
+  .cms-receipt-history-row
+  .cms-receipt-detail-button:hover {
+  color: var(--cms-brand);
+  background: var(--cms-selected);
+}
+.cms-shell
+  .cms-receipt-history-page
+  .cms-receipt-history-row.cms-th
+  .cms-receipt-code {
+  font: inherit;
+  color: inherit;
+  white-space: pre-wrap;
+}
+.cms-shell
+  .cms-receipt-history-page
+  .cms-receipt-history-row
+  strong
+  .cms-receipt-code {
+  color: var(--cms-secondary);
+  font-weight: 400;
+  font-size: var(--font-xs);
+}
+.cms-shell
+  .cms-receipt-history-page
+  .cms-receipt-history-row
+  .cms-receipt-wholesaler-cell {
+  display: flex;
+}
+.cms-shell
+  .cms-receipt-history-page
+  .cms-receipt-history-row
+  > strong[data-label] {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+}
+@container workspace (max-width: 879px) {
+  .cms-shell .cms-inventory-page .inventory {
+    --columns: minmax(0, 2.3fr) 1fr 1fr 1.25fr 72px;
+  }
+  .cms-shell .cms-inventory-page .inventory .cms-stock-identity small {
+    display: block;
+  }
+  .cms-shell .cms-inventory-page .inventory .cms-tr > .cms-stock-code {
+    display: none;
+  }
+  .cms-shell
+    .cms-list-page
+    :is(
+      .inventory .cms-tr,
+      .cms-receipt-history-table .cms-receipt-history-row
+    ) {
+    gap: 0 12px;
+    --record-inline: 16px;
+    min-height: 56px;
+  }
+  .cms-shell .cms-receipt-history-page .cms-receipt-history-table {
+    --columns: minmax(0, 2fr) 124px var(--pharmacy,) minmax(104px, 1.3fr) 72px
+      76px 44px;
+  }
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-table
+    .cms-receipt-history-row
+    > :is(.cms-col-state, .cms-badge, .cms-col-detail),
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-row
+    .cms-receipt-detail-button
+    span {
+    display: none;
+  }
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-row
+    .cms-receipt-detail-button {
+    justify-self: end;
+  }
+}
+@container workspace (max-width: 619px) {
+  .cms-shell .cms-inventory-page .inventory {
+    --columns: minmax(0, 2.1fr) 1fr 1fr 1.3fr;
+  }
+  .cms-shell .cms-inventory-page .inventory .cms-tr > .cms-stock-match {
+    display: none;
+  }
+  .cms-shell .cms-inventory-page .inventory .cms-tr .cms-compact-match {
+    display: inline-flex;
+  }
+}
+@container workspace (max-width: 479px) {
+  .cms-shell .cms-inventory-page .inventory {
+    --columns: minmax(0, 1fr) 72px 88px;
+  }
+  .cms-shell .cms-inventory-page .inventory .cms-tr > .cms-stock-price {
+    display: none;
+  }
+}
+@container workspace (max-width: 739px) {
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-table.is-root-lookup {
+    --pharmacy: initial;
+  }
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-table
+    .cms-receipt-history-row
+    > :is(.cms-col-pharmacy, [data-label="약국"]) {
+    display: none;
+  }
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-row
+    strong
+    .cms-compact-pharmacy {
+    display: block;
+  }
+}
+@container workspace (max-width: 609px) {
+  .cms-shell .cms-receipt-history-page .cms-receipt-history-table {
+    --columns: minmax(0, 1fr) 124px 72px 72px 44px;
+  }
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-table
+    .cms-receipt-history-row
+    > :is(.cms-col-supplier, .cms-receipt-wholesaler-cell) {
+    display: none;
+  }
+}
+@container workspace (max-width: 519px) {
+  .cms-shell .cms-receipt-history-page .cms-receipt-history-table {
+    --columns: minmax(0, 1fr) 64px 68px 44px;
+  }
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-table
+    .cms-receipt-history-row
+    > :is(.cms-col-date, [data-label="입고일시"]),
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-row
+    .cms-receipt-code {
+    display: none;
+  }
+  .cms-shell
+    .cms-receipt-history-page
+    .cms-receipt-history-row
+    strong
+    .cms-compact-date {
+    display: block;
+  }
+  .cms-shell
+    .cms-list-page
+    :is(
+      .inventory .cms-tr,
+      .cms-receipt-history-table .cms-receipt-history-row
+    ) {
+    gap: 0 8px;
+    --record-inline: 12px;
+  }
+  .cms-shell
+    .cms-list-page
+    .cms-receipt-history-table
+    .cms-receipt-history-row {
+    --record-inline: 12px 0;
   }
 }

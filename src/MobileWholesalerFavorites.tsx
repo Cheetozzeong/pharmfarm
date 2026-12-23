@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { Check, ClipboardList, Heart, PackageMinus } from "lucide-react";
+import {
+  Check,
+  CircleAlert,
+  ClipboardList,
+  Heart,
+  PackageMinus,
+  RefreshCw,
+} from "lucide-react";
 import type { FavoriteWholesaler } from "./wholesalerFavorites";
 
 export function MobileWholesalerRow({
@@ -55,6 +62,7 @@ export function MobileWholesalerRow({
 export function MobileWholesalerHome({
   favorites,
   status,
+  onRetry,
   pendingIds,
   pendingId,
   onChoose,
@@ -63,7 +71,8 @@ export function MobileWholesalerHome({
   onRecentStock,
 }: {
   favorites: FavoriteWholesaler[];
-  status: "loading" | "ready" | "error";
+  status: "loading" | "ready" | "error" | "retrying";
+  onRetry: () => void;
   pendingIds: Set<string>;
   pendingId: string;
   onChoose: (item: FavoriteWholesaler) => void;
@@ -126,11 +135,29 @@ export function MobileWholesalerHome({
           <p className="mobile-wholesaler-favorites-empty" role="status">
             찜한 도매상을 불러오고 있어요.
           </p>
-        ) : status === "error" ? (
-          <p className="mobile-wholesaler-search-error" role="alert">
-            찜한 도매상을 불러오지 못했어요. 위에서 도매처를 검색해 입고를
-            진행할 수 있어요.
-          </p>
+        ) : status === "error" || status === "retrying" ? (
+          <div className="mobile-favorites-error">
+            <span className="mobile-favorites-error-icon" aria-hidden="true">
+              <Heart size={36} strokeWidth={1.8} />
+              <CircleAlert size={24} strokeWidth={2.25} />
+            </span>
+            <div role={status === "error" ? "alert" : "status"}>
+              <strong>
+                {status === "error"
+                  ? "찜한 도매상을 불러오지 못했어요"
+                  : "찜한 도매상을 다시 불러오고 있어요"}
+              </strong>
+              <p>위에서 도매처를 검색해 입고할 수 있어요.</p>
+            </div>
+            <button
+              type="button"
+              aria-disabled={status === "retrying" || pendingIds.size > 0}
+              onClick={onRetry}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {status === "retrying" ? "불러오는 중…" : "다시 불러오기"}
+            </button>
+          </div>
         ) : visibleFavorites.length ? (
           visibleFavorites.map((item) => (
             <MobileWholesalerRow
@@ -148,15 +175,8 @@ export function MobileWholesalerHome({
           ))
         ) : (
           <div className="mobile-wholesaler-favorites-empty">
-            <span className="mobile-wholesaler-empty-icon" aria-hidden="true">
-              <Heart size={28} strokeWidth={1.8} />
-            </span>
-            <strong>도매처를 검색해 보세요</strong>
-            <p>
-              검색 결과에서 하트를 누르면
-              <br />
-              자주 찾는 도매상으로 모아볼 수 있어요.
-            </p>
+            <strong>아직 찜한 도매상이 없어요</strong>
+            <p>검색 결과에서 하트를 누르면 이곳에서 바로 선택할 수 있어요.</p>
           </div>
         )}
       </section>
