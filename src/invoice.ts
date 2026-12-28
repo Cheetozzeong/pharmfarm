@@ -475,7 +475,7 @@ export function matchInvoice(
   if (lotDiff && !similarLot(target.lot, lot))
     return { error: "제조번호가 달라요" };
   if (nameDiff && (!similarName(target.name, item.drug.name) || lotDiff))
-    return { error: "약품명이 달라요. 명세서를 확인해 주세요" };
+    return { error: "약품명이 달라요", nameMismatch: target };
   if (nameDiff || lotDiff) {
     // Do not let an approximate match consume another row's exact scan.
     const belongsElsewhere = lines.some((row) => {
@@ -566,6 +566,23 @@ export function invoiceTotals(rows: InvoiceLine[]) {
 }
 
 type InvoiceCandidate = { insuranceCode: string; pc: string; name: string };
+
+// A printed PC refers to a specific pack. Keep that precision when correcting it.
+export function invoiceProductChoice(
+  row: InvoiceLine,
+  product: InvoiceCandidate,
+) {
+  const name = product.name.trim();
+  const insurance = product.insuranceCode.replace(/[\s-]/g, "");
+  const pc = normalizedCode(product.pc.replace(/[\s-]/g, ""));
+  const hasPc = pc && /^\d{13,14}$/.test(pc);
+  const byPack = (row.code?.length ?? 0) >= 13;
+  const code =
+    !byPack && /^\d{9}$/.test(insurance) ? insurance : hasPc ? pc : undefined;
+  if (!code || !name || name === "미확인 약품") return;
+  return { name, code: normalizedCode(row.code) === code ? row.code! : code };
+}
+
 // Certificates have no product code. Look up the printed name first. A
 // distinctive suffix can still find candidates if the first syllables were
 // misread. Never infer a code or automatically select a different strength.

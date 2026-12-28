@@ -711,3 +711,40 @@
 .iv-batches small {
   margin-top: 4px;
 }
+
+.iv-product-field {
+  display: flex;
+  gap: 8px;
+}
+.invoice .iv-product-open {
+  flex: none;
+  padding: 0 12px;
+  background: var(--blue-soft);
+  border-radius: 9px;
+}
+.iv-product-dialog {
+  height: min(620px, 86svh);
+  overscroll-behavior: contain;
+}
+.iv-product-dialog > * {
+  flex-shrink: 0;
+}
+.iv-product-dialog .iv-wide {
+  flex: none;
+}
+.iv-product-dialog .iv-row {
+  margin-bottom: 8px;
+}
+.iv-product-dialog h2 {
+  margin: 0;
+}
+.iv-product-hint {
+  margin-top: 10px;
+}
+.iv-product-field > label {
+  min-width: 0;
+  flex: 1;
+}
+.iv-code-edit .iv-product-open {
+  align-self: end;
+}

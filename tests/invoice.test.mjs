@@ -6,6 +6,7 @@ import {
   correctInvoiceRow,
   manualCodeStatus,
   invoiceGuide,
+  invoiceProductChoice,
   invoiceFormLayout,
   invoiceMatchDetail,
   inferInvoiceColumns,
@@ -401,6 +402,57 @@ test("master lookup uses each code once, preserves leading zeros and separates u
   assert.deepEqual(progress, [0.2, 0.4, 0.6, 0.8, 1]);
 });
 
+test("코드가 없는 명세서는 명시적으로 선택한 DB 코드로 QR을 대조하고 제조번호도 검사한다", () => {
+  const printed = { ...b, name: "엘도쓰" };
+  const product = {
+    name: "엘도스캡슐",
+    insuranceCode: "641-601-960",
+    pc: "8806416019610",
+  };
+  const scanned = scan({
+    ...b,
+    name: "엘도스캡슐(에르도스테인)_(300mg/1캡슐)",
+    code: "641601960",
+  });
+  const before = matchInvoice([printed], [], scanned);
+  assert.equal(before.nameMismatch.id, printed.id);
+  assert.equal(before.auto, undefined);
+  const choice = invoiceProductChoice(printed, product);
+  assert.deepEqual(choice, { name: "엘도스캡슐", code: "641601960" });
+  const updated = { ...printed, ...choice };
+  assert.equal(matchInvoice([updated], [], scanned).auto.id, b.id);
+  assert.ok(matchInvoice([{ ...updated, lot: "OTHER" }], [], scanned).error);
+  assert.ok(
+    matchInvoice([{ ...updated, code: "123456789" }], [], scanned).codeMismatch,
+  );
+});
+test("약품 검색은 기존 포장별 PC를 보험코드로 바꾸지 않고 비급여 품목도 PC로 연결한다", () => {
+  const item = {
+    name: "테스트약",
+    insuranceCode: "641601960",
+    pc: "8806416019610",
+  };
+  assert.equal(
+    invoiceProductChoice({ ...b, code: "08806416019610" }, item).code,
+    "08806416019610",
+  );
+  assert.equal(
+    invoiceProductChoice({ ...b, code: "8806416019634" }, item).code,
+    item.pc,
+  );
+  assert.equal(
+    invoiceProductChoice(b, { ...item, insuranceCode: "임시" }).code,
+    item.pc,
+  );
+  assert.equal(
+    invoiceProductChoice(b, { ...item, insuranceCode: "", pc: "" }),
+    undefined,
+  );
+  assert.equal(
+    invoiceProductChoice(b, { ...item, name: "미확인 약품" }),
+    undefined,
+  );
+});
 test("출하증명서는 코드 없이 읽은 약품명과 가까운 이름만 선택지로 남긴다", async () => {
   const calls = [];
   const options = await certificateNames(

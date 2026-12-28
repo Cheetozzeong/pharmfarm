@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   Plus,
   Pencil,
+  Search as SearchIcon,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import {
   invoiceTotals,
   invoiceNames,
   invoiceProgress,
+  invoiceProductChoice,
   matchInvoice,
   parseInvoice,
   invoiceErrors,
@@ -79,6 +81,10 @@ export function InvoiceScreen({
   const [selected, setSelected] = useState<Row>();
   const [manualNotice, setManualNotice] = useState("");
   const [inlineRow, setInlineRow] = useState<InvoiceLine>();
+  const [productSearch, setProductSearch] = useState<{
+    row: Row;
+    keyword: string;
+  }>();
   const inlineId = inlineRow?.id;
   const [showErrors, setShowErrors] = useState(false);
   const [preview, setPreview] = useState("");
@@ -322,7 +328,7 @@ export function InvoiceScreen({
     const missing = targets.length - matches.length;
     setInfo(
       (certificates.length
-        ? "보험코드가 없는 행은 사진에서 약품명을 읽었어요. 원본과 비교해 약품명과 함량을 확인해 주세요."
+        ? "코드가 없는 행은 약품 검색에서 상품명과 함량을 확인해 선택해 주세요. 선택한 코드로 QR을 비교해요."
         : missing
           ? `약품명 ${missing}행을 확인해 주세요. 코드를 수정해 다시 조회하거나 직접 입력할 수 있어요.`
           : "약품명을 코드로 확인했어요.") +
@@ -455,30 +461,41 @@ export function InvoiceScreen({
             />
           </div>
         )}
-        <input
-          aria-label={`${i + 1}번 약품명`}
-          aria-invalid={!!visibleErrors[i].name}
-          aria-describedby={
-            visibleErrors[i].name ? `iv-${row.id}-name-error` : undefined
-          }
-          readOnly={!!row.found}
-          placeholder="약품명과 함량"
-          value={row.name}
-          onChange={(e) => patch(row.id, { name: e.target.value })}
-        />
+        <div className="iv-product-field">
+          <input
+            aria-label={`${i + 1}번 약품명`}
+            aria-invalid={!!visibleErrors[i].name}
+            aria-describedby={
+              visibleErrors[i].name ? `iv-${row.id}-name-error` : undefined
+            }
+            readOnly={!!row.found}
+            placeholder="약품명과 함량"
+            value={row.name}
+            onChange={(e) => patch(row.id, { name: e.target.value })}
+          />
+          {!row.found && (
+            <button
+              type="button"
+              className="iv-product-open"
+              aria-label={`${i + 1}번 약품 검색`}
+              onClick={() => setProductSearch({ row, keyword: row.name })}
+            >
+              <SearchIcon size={17} aria-hidden="true" />
+              검색
+            </button>
+          )}
+        </div>
         {!row.code &&
           !row.found &&
           choices.get(row.id)?.some((name) => name !== row.name) && (
             <div className="iv-candidates">
-              <small>
-                원본과 일치하는 약품명을 선택하거나 직접 수정하세요.
-              </small>
+              <small>후보를 눌러 약품명과 코드를 확인해 주세요.</small>
               {choices.get(row.id)!.map((name) => (
                 <button
                   key={name}
                   type="button"
                   aria-pressed={name === row.name}
-                  onClick={() => patch(row.id, { name })}
+                  onClick={() => setProductSearch({ row, keyword: name })}
                 >
                   {name}
                 </button>
@@ -1001,6 +1018,17 @@ export function InvoiceScreen({
           )}
         </footer>
       )}
+      {productSearch && (
+        <InvoiceProductDialog
+          {...productSearch}
+          search={search}
+          cancel={() => setProductSearch(undefined)}
+          select={(product) => {
+            patch(productSearch.row.id, product);
+            setProductSearch(undefined);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -1012,6 +1040,207 @@ const manualStatusLabel = {
   pc: "표준코드 일치",
 };
 
+function useInvoiceProducts(keyword: string, search: Search, row?: Row) {
+  const [items, setItems] = useState<Candidate[]>([]);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    setItems([]);
+    if (keyword.trim().length < 2) {
+      setMessage("약품명을 두 글자 이상 입력해 주세요.");
+      return;
+    }
+    setMessage("약품 검색 중…");
+    const timer = setTimeout(async () => {
+      try {
+        const result = await search(keyword.trim(), controller.signal);
+        if (!controller.signal.aborted) {
+          const packs = result.filter((c) =>
+            row ? invoiceProductChoice(row, c) : c.pc,
+          );
+          setItems(packs);
+          setMessage(
+            packs.length
+              ? ""
+              : "검색 결과가 없어요. 약품명의 일부만 입력해 보세요.",
+          );
+        }
+      } catch {
+        if (!controller.signal.aborted)
+          setMessage("검색하지 못했어요. 검색어를 다시 입력해 주세요.");
+      }
+    }, 300);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [search, keyword, row?.code]);
+
+  return { items, message };
+}
+
+type ProductChoice = NonNullable<ReturnType<typeof invoiceProductChoice>>;
+
+function InvoiceProductDialog({
+  row,
+  keyword: initial,
+  search,
+  scanned,
+  select,
+  cancel,
+}: {
+  row: Row;
+  keyword: string;
+  search: Search;
+  scanned?: string;
+  select: (product: ProductChoice) => void;
+  cancel: () => void;
+}) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const [keyword, setKeyword] = useState(initial.trim());
+  const [review, setReview] = useState<ProductChoice>();
+  const { items, message } = useInvoiceProducts(keyword, search, row);
+  useLayoutEffect(() => {
+    const dialog = modal.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  useLayoutEffect(() => {
+    const dialog = modal.current!;
+    dialog.scrollTop = 0;
+    dialog.querySelector("h2")?.focus({ preventScroll: true });
+  }, [review]);
+  const prefix = keyword.trim().split(/[\s(_\d]/)[0];
+  return (
+    <dialog
+      className="invoice iv-dialog iv-product-dialog"
+      aria-label="명세서 약품 검색"
+      ref={modal}
+      onCancel={cancel}
+    >
+      <div className="iv-row">
+        <h2 tabIndex={-1}>{review ? "명세서 수정 확인" : "약품 검색"}</h2>
+        <button type="button" onClick={cancel}>
+          취소
+        </button>
+      </div>
+      {review ? (
+        <>
+          <div className="iv-compare iv-code-compare">
+            <small>명세서</small>
+            <strong>{row.name || "이름 없음"}</strong>
+            {row.code && <span>{comparison(row.code, review.code)}</span>}
+            <small>선택한 약품</small>
+            <strong>{review.name}</strong>
+            <span>
+              {review.code.length === 9 ? "보험코드" : "표준코드(PC)"}{" "}
+              {comparison(review.code, row.code || "")}
+            </span>
+          </div>
+          <p>
+            {scanned
+              ? "명세서만 수정해요. 저장 후 QR을 다시 촬영해 주세요."
+              : "기존 코드와 달라요. 명세서 원본과 함량을 확인해 주세요."}
+          </p>
+          <button
+            className="iv-main iv-wide"
+            type="button"
+            onClick={() => select(review)}
+          >
+            약품명과 코드 변경
+          </button>
+          <button
+            className="iv-wide"
+            type="button"
+            onClick={() => setReview(undefined)}
+          >
+            다시 검색
+          </button>
+        </>
+      ) : (
+        <>
+          <p>
+            명세서 · {row.name || "약품명 없음"} {row.code}
+            {scanned && (
+              <>
+                <br />
+                촬영한 약품 · {scanned}
+              </>
+            )}
+          </p>
+          <input
+            type="search"
+            aria-label="상품명 검색"
+            placeholder="약품명 두 글자 이상"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="search"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                e.currentTarget.blur();
+            }}
+          />
+          <small className="iv-product-hint" role="status">
+            {message ||
+              "함량과 포장을 확인해 선택하면 약품명과 코드가 함께 입력돼요."}
+          </small>
+          {items.map((candidate) => {
+            const product = invoiceProductChoice(row, candidate)!;
+            const codeLabel =
+              product.code.length === 9 ? "보험코드" : "표준코드(PC)";
+            return (
+              <button
+                type="button"
+                className="iv-item iv-pack"
+                key={candidate.id}
+                onClick={() => {
+                  if (scanned || (row.code && row.code !== product.code))
+                    setReview(product);
+                  else select(product);
+                }}
+              >
+                <span>
+                  <strong>{product.name}</strong>
+                  <small>
+                    {[
+                      candidate.manufacturer,
+                      candidate.spec,
+                      candidate.packageType,
+                      candidate.productTotalQuantity > 0 &&
+                        candidate.productTotalQuantity + "개입",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                  <small>
+                    {codeLabel} {product.code}
+                  </small>
+                  {product.code.length === 9 && candidate.pc && (
+                    <small>표준코드(PC) {candidate.pc}</small>
+                  )}
+                </span>
+                <ChevronRight size={18} />
+              </button>
+            );
+          })}
+          {!items.length && prefix.length >= 2 && prefix !== keyword.trim() && (
+            <button
+              className="iv-soft iv-wide"
+              type="button"
+              onClick={() => setKeyword(prefix)}
+            >
+              {prefix} 검색
+            </button>
+          )}
+        </>
+      )}
+    </dialog>
+  );
+}
+
 function ManualLine({
   row,
   search,
@@ -1021,7 +1250,6 @@ function ManualLine({
   correct,
 }: CodeReviewProps & {
   row: Row;
-  search: Search;
   add: Add;
   back: (notice?: string) => void;
 }) {
@@ -1029,10 +1257,10 @@ function ManualLine({
   const max = row.count - row.found;
   const [countText, setCountText] = useState(String(max));
   const count = quantityValue(countText);
-  const [items, setItems] = useState<Candidate[]>([]);
+  const { items, message } = useInvoiceProducts(keyword, search);
   const [picked, setPicked] = useState<Candidate>();
   const [editing, setEditing] = useState(false);
-  const [message, setMessage] = useState("");
+
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -1058,37 +1286,6 @@ function ManualLine({
       alert.current?.scrollIntoView({ block: "center" });
     }
   }, [error]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setItems([]);
-    if (keyword.trim().length < 2) {
-      setMessage("약품명을 두 글자 이상 입력해 주세요.");
-      return;
-    }
-    setMessage("약품 검색 중…");
-    const timer = setTimeout(async () => {
-      try {
-        const result = await search(keyword.trim(), controller.signal);
-        if (!controller.signal.aborted) {
-          const packs = result.filter((c) => c.pc);
-          setItems(packs);
-          setMessage(
-            packs.length
-              ? ""
-              : "검색 결과가 없어요. 약품명의 일부만 입력해 보세요.",
-          );
-        }
-      } catch {
-        if (!controller.signal.aborted)
-          setMessage("검색하지 못했어요. 검색어를 다시 입력해 주세요.");
-      }
-    }, 300);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [search, keyword]);
-
   function goBack() {
     setError("");
     if (page === "search") return back();
@@ -1154,6 +1351,7 @@ function ManualLine({
             )}
             <InvoiceCodeEdit
               row={row}
+              search={search}
               lookupCode={lookupCode}
               manual
               suggestion={
@@ -1382,12 +1580,14 @@ export function InvoiceDeferChoice({
 }
 
 type CodeReviewProps = {
+  search: Search;
   lookupCode: Parameters<typeof invoiceNames>[1];
   correct: (id: string, values: InvoiceCorrection) => void;
 };
 
 function InvoiceCodeEdit({
   row,
+  search,
   lookupCode,
   correct,
   suggestion,
@@ -1400,6 +1600,7 @@ function InvoiceCodeEdit({
   manual?: boolean;
 }) {
   const [code, setCode] = useState(row.code || "");
+  const [searching, setSearching] = useState(false);
   const [lot, setLot] = useState(row.lot);
   const [manualName, setManualName] = useState<string>();
   const [lookup, setLookup] = useState<{ code: string; name: string }>();
@@ -1508,17 +1709,43 @@ function InvoiceCodeEdit({
           와 이름 사용
         </button>
       )}
-      <label>
-        약품명
-        <input
-          ref={nameField}
-          type="text"
-          value={name}
-          aria-invalid={submitted && !name.trim()}
-          placeholder={waiting ? "약품명 조회 중…" : "약품명과 함량"}
-          onChange={(e) => setManualName(e.target.value)}
+      <div className="iv-product-field">
+        <label>
+          약품명
+          <input
+            ref={nameField}
+            type="text"
+            value={name}
+            aria-invalid={submitted && !name.trim()}
+            placeholder={waiting ? "약품명 조회 중…" : "약품명과 함량"}
+            onChange={(e) => setManualName(e.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          aria-label="명세서 약품 검색"
+          className="iv-product-open"
+          onClick={() => setSearching(true)}
+        >
+          <SearchIcon size={17} aria-hidden="true" />
+          검색
+        </button>
+      </div>
+      {searching && (
+        <InvoiceProductDialog
+          row={row}
+          keyword={name || row.name}
+          search={search}
+          cancel={() => setSearching(false)}
+          select={(product) => {
+            setCode(product.code);
+            setManualName(product.name);
+            setLookup(product);
+            setSubmitted(false);
+            setSearching(false);
+          }}
         />
-      </label>
+      )}
       {((submitted && !name.trim()) ||
         (needsLookup && !waiting && !name.trim())) && (
         <p role="alert" className="iv-error">
@@ -1554,6 +1781,7 @@ function InvoiceCodeEdit({
 function InvoiceCodeReview({
   mismatch: { row, label, scannedCode, blocked },
   item,
+  search,
   lookupCode,
   correct,
   choose,
@@ -1568,6 +1796,7 @@ function InvoiceCodeReview({
     return (
       <InvoiceCodeEdit
         row={row}
+        search={search}
         lookupCode={lookupCode}
         correct={correct}
         suggestion={
@@ -1628,6 +1857,7 @@ export function InvoiceChoice({
   lines,
   item,
   choose,
+  search,
   lookupCode,
   correct,
 }: CodeReviewProps & {
@@ -1646,7 +1876,24 @@ export function InvoiceChoice({
     dialog.scrollTop = 0;
     return () => dialog.close();
   }, []);
-  const { confirm, review, codeMismatch } = matchInvoice(lines, queue, item);
+  const { confirm, review, codeMismatch, nameMismatch } = matchInvoice(
+    lines,
+    queue,
+    item,
+  );
+  if (nameMismatch)
+    return (
+      <InvoiceProductDialog
+        row={nameMismatch}
+        keyword={nameMismatch.name}
+        scanned={item.drug.name}
+        search={search}
+        cancel={() => choose()}
+        select={(product) =>
+          correct(nameMismatch.id, { ...product, lot: nameMismatch.lot })
+        }
+      />
+    );
   if (codeMismatch)
     return (
       <dialog
@@ -1657,6 +1904,7 @@ export function InvoiceChoice({
       >
         <InvoiceCodeReview
           mismatch={codeMismatch}
+          search={search}
           item={item}
           choose={choose}
           lookupCode={lookupCode}

@@ -172,6 +172,7 @@ type ScanResult = string | {
   title: string;
   detail: string;
   suggestion?: ReceiptQueueItem;
+  searchName?: boolean;
 };
 
 type ScanHandleResult =
@@ -5692,9 +5693,9 @@ function MobileApp({
     async (qr: QrFields, key: string | null) => {
       const session = scanSession.current;
       const isLatest = () => latestReceiptScan.current === qr;
-      const warn = (title: string, detail: string, suggestion?: ReceiptQueueItem) => {
+      const warn = (title: string, detail: string, suggestion?: ReceiptQueueItem, searchName = false) => {
         if (isLatest()) {
-          showScanResult({ title, detail, suggestion }, "입고 목록에 추가하지 않았어요.");
+          showScanResult({ title, detail, suggestion, searchName }, "입고 목록에 추가하지 않았어요.");
           lastDetectedRef.current.cooldownMs = duplicateScanCooldownMs;
         } else {
           toast(`${title} · ${detail}`, { tone: "error" });
@@ -5746,11 +5747,13 @@ function MobileApp({
             const title = result.review === "name"
               ? "약품명이 달라요"
               : result.error ?? "약품을 다시 확인해 주세요";
-            const detail = result.error === "제조번호를 읽지 못했어요"
-              ? "QR 전체가 보이도록 다시 촬영해 주세요."
-              : "다른 상품을 촬영해 주세요.";
+            const detail = result.nameMismatch
+              ? "명세서의 약품명을 검색해 확인해 주세요."
+              : result.error === "제조번호를 읽지 못했어요"
+                ? "QR 전체가 보이도록 다시 촬영해 주세요."
+                : "다른 상품을 촬영해 주세요.";
             setInvoiceFeedback({ id: item.id, added: false, title, detail });
-            warn(title, detail, result.confirm ? item : undefined);
+            warn(title, detail, result.confirm || result.nameMismatch ? item : undefined, !!result.nameMismatch);
             return;
           }
           item.invoiceId = result.auto.id;
@@ -7115,6 +7118,7 @@ function MobileApp({
       {screen === "scan" && invoiceChoice && (
         <InvoiceChoice
           item={invoiceChoice}
+          search={searchInvoiceProducts}
           queue={receiptQueue}
           lines={invoice}
           lookupCode={lookupInvoiceCode}
@@ -7148,7 +7152,8 @@ function MobileApp({
           invoiceStats={invoiceStats}
           onCompare={(item) => {
             if (pendingScans.current || latestReceiptScan.current !== item.qr) return;
-            if (!matchInvoice(invoice, receiptQueue, item).confirm) return;
+            const match = matchInvoice(invoice, receiptQueue, item);
+            if (!match.confirm && !match.nameMismatch) return;
             setInvoiceFeedback(undefined);
             setInvoiceChoice(item);
           }}
@@ -8051,7 +8056,7 @@ function ScanScreen({
                       className="iv-compare-trigger"
                       onClick={() => onCompare(lastScanName.suggestion!)}
                     >
-                      명세서와 비교
+                      {lastScanName.searchName ? "약품 검색" : "명세서와 비교"}
                     </button>
                   )}
                 </>
