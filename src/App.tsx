@@ -1,9 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { agentConnection, agentTimestamp } from "./agentHealth";
 import { AgentDiagnosticsDialog } from "./AgentDiagnosticsDialog";
 import { CmsDailyFlowChart, CmsShortageStatusChart } from "./CmsDashboardVisuals";
 import { CmsRecordHero, CmsRecordMetrics, CmsRecordSection } from "./CmsDetailPrimitives";
 import type { CmsDailyFlowItem, CmsStatusItem } from "./CmsDashboardVisuals";
+import { ReceiptStatement } from "./ReceiptStatement";
+import { ReceiptDraftList, useReceiptDraft } from "./ReceiptDrafts";
+import { groupReceiptScans, receiptDraftScope } from "./receiptWork";
+import type { ReceiptDraft } from "./receiptWork";
+import { useToast } from "./Toast";
 import { BoxReceiptQuantity } from "./BoxReceiptQuantity";
 import {
   PrescriptionChangeNotifications,
@@ -155,7 +167,7 @@ type ScanHandleResult =
   | { kind: "handled"; cooldownMs?: number; suppressBarcodeInput?: boolean }
   | null;
 
-type Wholesaler = {
+export type Wholesaler = {
   id: string;
   name: string;
   meta: string;
@@ -206,7 +218,7 @@ type DrugMaster = {
   insuranceCodeExists?: boolean | null;
 };
 
-type ReceiptQueueItem = {
+export type ReceiptQueueItem = {
   id: string;
   qr: QrFields;
   drug: DrugMaster;
@@ -243,12 +255,14 @@ type ManualReceiptCandidate = {
   recentlyReceived?: boolean;
 };
 
-type ManualReceiptCartItem = {
+export type ManualReceiptCartItem = {
   candidate: ManualReceiptCandidate;
   packageCount: number;
 };
 
 type ManualReceiptSummary = {
+  items: ManualReceiptCartItem[];
+  completedAt: number;
   itemCount: number;
   packageCount: number;
   totalQuantity: number;
@@ -364,6 +378,8 @@ type ReturnLookup =
     };
 
 type ReceiptSummary = {
+  items: ReceiptQueueItem[];
+  completedAt: number;
   wholesalerName: string;
   count: number;
   increase: number;
@@ -4679,6 +4695,27 @@ function MobileApp({
     [selectedWholesalerId, wholesalers],
   );
 
+  const toast = useToast();
+  const [draftReady, setDraftReady] = useState(Boolean(uiPreviewMode));
+  const draftScope = uiPreviewMode
+    ? receiptDraftScope("preview", uiPreviewMode)
+    : draftReady
+      ? receiptDraftScope(
+          apiBase,
+          authAccount?.accountId ?? authAccount?.loginId,
+          authAccount?.pharmacyId,
+        )
+      : null;
+  const [manualDraft, setManualDraft] =
+    useState<Extract<ReceiptDraft, { kind: "manual" }>>();
+  const scanDraft = useReceiptDraft(draftScope, selectedWholesaler, {
+    kind: "scan",
+    items: receiptQueue,
+  });
+  const pendingScans = useRef(0);
+  const scanSession = useRef(0);
+  const [submittingReceipt, setSubmittingReceipt] = useState(false);
+
   const pendingWholesaler = useMemo(
     () =>
       wholesalers.find((wholesaler) => wholesaler.id === pendingWholesalerId) ??
@@ -4845,15 +4882,6 @@ function MobileApp({
     receiptQueue,
   ]);
 
-  const receiptIncrease = useMemo(
-    () =>
-      eligibleReceiptItems.reduce(
-        (sum, item) => sum + item.drug.productTotalQuantity,
-        0,
-      ),
-    [eligibleReceiptItems],
-  );
-
   const selectedCandidate = useMemo(() => {
     if (returnLookup?.matchType !== "ESTIMATED") return null;
     return (
@@ -4886,6 +4914,9 @@ function MobileApp({
   const setApiFallback = useCallback((error: unknown) => {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       clearAuthTokens();
+      scanSession.current++;
+      pendingScans.current = 0;
+      setDraftReady(false);
       setAuthAccount(null);
       setApiState("unauthorized");
       setApiMessage("로그인이 필요합니다.");
@@ -5288,6 +5319,8 @@ function MobileApp({
       }
       resetWholesalerSelection();
       resetReturnFlow();
+      setDraftReady(true);
+      setManualDraft(undefined);
       setReceiptQueue([]);
       setReceiptSummary(null);
       setLastScanName("QR 스캔 대기");
@@ -5547,13 +5580,19 @@ function MobileApp({
       setScanNotice("QR의 PC로 1번/2번 기준 데이터를 검증하고 있습니다.");
 
       let drug: DrugMaster;
+      const session = scanSession.current;
+      pendingScans.current++;
       try {
         drug = await validateReceiptQr(qr);
+        if (session !== scanSession.current) return false;
         setApiState("connected");
         setApiMessage("QR 검증 완료");
       } catch (error) {
+        if (session !== scanSession.current) return false;
         setApiFallback(error);
         drug = resolveDrug(qr.pc);
+      } finally {
+        if (session === scanSession.current) pendingScans.current--;
       }
 
       setReceiptQueue((current) => [
@@ -5865,6 +5904,51 @@ function MobileApp({
     [handlePayload, playScanSound, presentScanExpiry],
   );
 
+  // Keep the video stream alive while receipt edits change duplicate checks.
+  // Frames must use the most recently committed handler, never the initial queue.
+  const handlePayloadRef = useRef(handlePayload);
+  useLayoutEffect(() => {
+    handlePayloadRef.current = handlePayload;
+  }, [handlePayload]);
+
+  const handleDetectedCode = useCallback(
+    (value: string) => {
+      if (!value) return;
+
+      const now = Date.now();
+      if (scanCodeMode === "barcode" && now < rejectedBarcodeUntilRef.current) {
+        return;
+      }
+
+      const lastDetected = lastDetectedRef.current;
+      if (
+        value === lastDetected.value &&
+        now - lastDetected.at < lastDetected.cooldownMs
+      ) {
+        return;
+      }
+
+      const handled = handlePayloadRef.current(value);
+      if (handled) {
+        lastDetectedRef.current = {
+          value,
+          at: now,
+          cooldownMs: handled.cooldownMs ?? defaultScanCooldownMs,
+        };
+      }
+      if (handled?.kind === "handled" && handled.suppressBarcodeInput) {
+        rejectedBarcodeUntilRef.current =
+          now + (handled.cooldownMs ?? invalidBarcodeScanCooldownMs);
+      }
+
+      if (handled?.kind === "accepted") {
+        playScanSound();
+        presentScanExpiry(handled.qr);
+      }
+    },
+    [playScanSound, presentScanExpiry, scanCodeMode],
+  );
+
   useEffect(() => {
     function handleNativeScannerMessage(event: MessageEvent) {
       if (typeof event.data !== "string") return;
@@ -5884,48 +5968,17 @@ function MobileApp({
         return;
       }
 
-      if (item.type !== "pharmfarm-native-scan-result") return;
-
-      const value = String(item.value ?? item.data ?? "");
-      if (!value) return;
-
-      const now = Date.now();
-      if (scanCodeMode === "barcode" && now < rejectedBarcodeUntilRef.current) {
+      if (item.type !== "pharmfarm-native-scan-result" || screen !== "scan") {
         return;
       }
-
-      const lastDetected = lastDetectedRef.current;
-      if (
-        value === lastDetected.value &&
-        now - lastDetected.at < lastDetected.cooldownMs
-      ) {
-        return;
-      }
-
-      const handled = handlePayload(value);
-      if (handled) {
-        lastDetectedRef.current = {
-          value,
-          at: now,
-          cooldownMs: handled.cooldownMs ?? defaultScanCooldownMs,
-        };
-      }
-      if (handled?.kind === "handled" && handled.suppressBarcodeInput) {
-        rejectedBarcodeUntilRef.current =
-          now + (handled.cooldownMs ?? invalidBarcodeScanCooldownMs);
-      }
-
-      if (handled?.kind === "accepted") {
-        playScanSound();
-        presentScanExpiry(handled.qr);
-      }
+      handleDetectedCode(String(item.value ?? item.data ?? ""));
     }
 
     window.addEventListener("message", handleNativeScannerMessage);
     return () => {
       window.removeEventListener("message", handleNativeScannerMessage);
     };
-  }, [handlePayload, playScanSound, presentScanExpiry, scanCodeMode]);
+  }, [handleDetectedCode, screen]);
 
   const activateCamera = useCallback(() => {
     lastDetectedRef.current = {
@@ -6142,33 +6195,21 @@ function MobileApp({
       });
   }, [cameraActive, torchOn]);
 
+  const canScan =
+    screen === "scan" && (mode === "return" || Boolean(selectedWholesaler));
+
+  // Auto-start on entry only. A failed camera request waits for a manual retry.
   useEffect(() => {
-    if (screen !== "scan") {
-      if (cameraActive) setCameraActive(false);
-      return;
-    }
-
-    if (mode === "receipt" && !selectedWholesaler) {
-      if (cameraActive) setCameraActive(false);
-      return;
-    }
-
-    if (!cameraActive) activateCamera();
-  }, [
-    activateCamera,
-    cameraActive,
-    mode,
-    scannerEngine,
-    screen,
-    selectedWholesaler?.id,
-  ]);
+    if (canScan) activateCamera();
+    else setCameraActive(false);
+  }, [activateCamera, canScan, mode]);
 
   useEffect(() => {
     postNativeScannerMessage("stop", scanCodeMode);
   }, [scanCodeMode, scannerEngine]);
 
   useEffect(() => {
-    if (!cameraActive) {
+    if (!cameraActive || !canScan) {
       stopCamera();
       return;
     }
@@ -6190,11 +6231,13 @@ function MobileApp({
           scanPerformanceMode,
           scanCodeMode,
         );
+        if (cancelled) return;
         const codeModeLabel = scanCodeModeLabel(scanCodeMode);
         const selectedCameraDeviceId = selectedCameraDeviceIdRef.current;
         const availableDevices = selectedCameraDeviceId
           ? cameraDevicesRef.current
           : await refreshCameraDevices();
+        if (cancelled) return;
         const preferredDeviceId =
           selectedCameraDeviceId ||
           getPreferredVideoInputDeviceId(availableDevices);
@@ -6203,45 +6246,12 @@ function MobileApp({
         }
         setScanNotice(`${codeModeLabel} 카메라 실행 중`);
         const handleScannerResult = (value: string) => {
-          if (!value) return;
+          if (cancelled || !value) return;
           if (focusHintTimer) {
             window.clearTimeout(focusHintTimer);
             focusHintTimer = null;
           }
-
-          const now = Date.now();
-          if (
-            scanCodeMode === "barcode" &&
-            now < rejectedBarcodeUntilRef.current
-          ) {
-            return;
-          }
-
-          const lastDetected = lastDetectedRef.current;
-          if (
-            value === lastDetected.value &&
-            now - lastDetected.at < lastDetected.cooldownMs
-          ) {
-            return;
-          }
-
-          const handled = handlePayload(value);
-          if (handled) {
-            lastDetectedRef.current = {
-              value,
-              at: now,
-              cooldownMs: handled.cooldownMs ?? defaultScanCooldownMs,
-            };
-          }
-          if (handled?.kind === "handled" && handled.suppressBarcodeInput) {
-            rejectedBarcodeUntilRef.current =
-              now + (handled.cooldownMs ?? invalidBarcodeScanCooldownMs);
-          }
-
-          if (handled?.kind === "accepted") {
-            playScanSound();
-            presentScanExpiry(handled.qr);
-          }
+          handleDetectedCode(value);
         };
         let controls: IScannerControls;
         try {
@@ -6257,7 +6267,7 @@ function MobileApp({
             onResult: handleScannerResult,
           });
         } catch (error) {
-          if (!preferredDeviceId) throw error;
+          if (cancelled || !preferredDeviceId) throw error;
           selectedCameraDeviceIdRef.current = "";
           controls = await startGuidedWebScanner({
             constraints: getCameraConstraints(scanPerformanceMode),
@@ -6322,31 +6332,67 @@ function MobileApp({
   }, [
     cameraActive,
     cameraRestartKey,
-    handlePayload,
-    playScanSound,
-    presentScanExpiry,
+    canScan,
+    handleDetectedCode,
     refreshCameraDevices,
     scanCodeMode,
     scanPerformanceMode,
     stopCamera,
   ]);
 
-  function chooseMode(nextMode: Mode) {
-    if (nextMode === mode) return;
-    const hasReceiptDraft = receiptQueue.length > 0;
-    if (
-      mode === "receipt" &&
-      hasReceiptDraft &&
-      !window.confirm(
-        "모드를 변경하면 현재 스캔한 입고 목록이 삭제됩니다. 계속할까요?",
-      )
-    ) {
+  function scansReady() {
+    if (!pendingScans.current) return true;
+    toast("스캔한 약품을 조회 중이에요. 완료 후 다시 시도해 주세요.");
+    return false;
+  }
+
+  function pauseScans() {
+    if (!scansReady()) return false;
+    if (receiptQueue.length) {
+      if (!scanDraft.save(true)) return false;
+      scanDraft.reset();
+      setReceiptQueue([]);
+      setReceiptSubmitError("");
+      toast(`입고 ${receiptQueue.length}건을 이 기기에 임시 저장했어요.`, {
+        tone: "success",
+      });
+    }
+    return true;
+  }
+
+  function saveAndLeave() {
+    if (!pauseScans()) return;
+    if (screen === "stocks") {
+      toast("장바구니를 이 기기에 임시 저장했어요.", { tone: "success" });
+    }
+    setCameraActive(false);
+    clearScanExpiryFeedback();
+    resetWholesalerDraft();
+    setSelectedWholesalerId("");
+    setScreen("wholesaler");
+  }
+
+  function resumeReceipt(draft: ReceiptDraft) {
+    resetWholesalerDraft();
+    setWholesalers((current) => mergeWholesalers(current, [draft.wholesaler]));
+    setSelectedWholesalerId(draft.wholesaler.id);
+    setMode("receipt");
+    if (draft.kind === "manual") {
+      setManualDraft(draft);
+      setScreen("stocks");
       return;
     }
-    if (mode === "receipt") {
-      if (hasReceiptDraft) setReceiptQueue([]);
-      setCameraActive(false);
-    }
+    scanDraft.reset(draft.id);
+    setReceiptSubmitError("");
+    setReceiptQueue(draft.items);
+    setLastScanName(`${draft.items.length}건 이어서 입고`);
+    setScanNotice("스캔 목록을 불러왔어요. 추가로 스캔할 수 있어요.");
+    setScreen("receiptReview");
+  }
+
+  function chooseMode(nextMode: Mode) {
+    if (nextMode === mode) return;
+    if (mode === "receipt" && !pauseScans()) return;
     clearScanExpiryFeedback();
     resetWholesalerDraft();
     resetReturnFlow();
@@ -6364,6 +6410,7 @@ function MobileApp({
   }
 
   function openWholesalerPicker() {
+    if (!scansReady()) return;
     if (cameraActive) {
       setCameraActive(false);
     }
@@ -6382,6 +6429,7 @@ function MobileApp({
   }
 
   function startReturnFirst() {
+    if (!pauseScans()) return;
     resetWholesalerDraft();
     resetReturnFlow();
     clearScanExpiryFeedback();
@@ -6401,12 +6449,23 @@ function MobileApp({
   }
 
   function startReceipt() {
+    if (!scansReady()) return false;
     if (!selectedWholesaler) {
       resetWholesalerDraft();
       setScreen("wholesaler");
       return false;
     }
     return true;
+  }
+
+  async function submitReceipt(partialConfirmed = false) {
+    if (submittingReceipt || !scansReady()) return;
+    setSubmittingReceipt(true);
+    try {
+      await commitReceipt({ partialConfirmed });
+    } finally {
+      setSubmittingReceipt(false);
+    }
   }
 
   async function commitReceipt(options: { partialConfirmed?: boolean } = {}) {
@@ -6537,6 +6596,8 @@ function MobileApp({
     const unresolvedCount = receiptQueue.length - eligibleReceiptItems.length;
 
     setReceiptSummary({
+      items: eligibleReceiptItems,
+      completedAt: Date.now(),
       wholesalerName: wholesaler.name,
       count: eligibleReceiptItems.length,
       increase: committedIncrease,
@@ -6630,6 +6691,8 @@ function MobileApp({
       setPassword("");
       resetWholesalerSelection();
       resetReturnFlow();
+      setDraftReady(true);
+      setManualDraft(undefined);
       setReceiptQueue([]);
       setReceiptSummary(null);
       setLastScanName("QR 스캔 대기");
@@ -6644,6 +6707,11 @@ function MobileApp({
   }
 
   function logoutMobile() {
+    scanSession.current++;
+    pendingScans.current = 0;
+    scanDraft.reset();
+    setDraftReady(false);
+    setManualDraft(undefined);
     clearAuthTokens();
     setAuthAccount(null);
     setCameraActive(false);
@@ -6660,6 +6728,7 @@ function MobileApp({
 
   return (
     <main
+      {...(submittingReceipt ? { inert: "", "aria-busy": true } : {})}
       className={`phone ${screenClass(screen, mode)} ${
         scanPerformanceMode === "performance" ? "is-scan-performance" : ""
       } ${scanCodeMode === "barcode" ? "is-barcode-scan" : ""} ${
@@ -6674,6 +6743,8 @@ function MobileApp({
           }
           favoriteApi={uiPreviewMode ? undefined : wholesalerFavoritesApi}
           legacyPharmacyId={authAccount?.pharmacyId}
+          draftScope={draftScope}
+          onResume={resumeReceipt}
           currentWholesalerName={selectedWholesaler?.name ?? ""}
           manualOnly={stockAdjustWeb}
           pendingId={pendingWholesalerId}
@@ -6700,7 +6771,8 @@ function MobileApp({
             setPendingWholesalerId(wholesaler.id);
           }}
           onManualReceipt={() => {
-            if (!pendingWholesaler) return;
+            if (!pendingWholesaler || !pauseScans()) return;
+            setManualDraft(undefined);
             const wholesaler = pendingWholesaler;
             resetWholesalerDraft();
             setSelectedWholesalerId(wholesaler.id);
@@ -6777,7 +6849,11 @@ function MobileApp({
           onScanPerformanceMode={toggleScanPerformanceMode}
           onScannerEngine={toggleScannerEngine}
           onSwitchCamera={switchCameraDevice}
-          onStocks={() => setScreen("stocks")}
+          onSaveDraft={saveAndLeave}
+          onStocks={() => {
+            setManualDraft(undefined);
+            setScreen("stocks");
+          }}
           onRecentStock={() => {
             orderReturnScreenRef.current = "scan";
             setScreen("recentStock");
@@ -6811,7 +6887,7 @@ function MobileApp({
 
       {screen === "receiptReview" && (
         <ReceiptReviewScreen
-          increase={receiptIncrease}
+          onSaveDraft={saveAndLeave}
           issueItems={receiptIssueItems}
           queue={receiptQueue}
           readyItems={eligibleReceiptItems}
@@ -6830,11 +6906,12 @@ function MobileApp({
           eligibleCount={eligibleReceiptItems.length}
           issueCount={receiptIssueItems.length}
           queue={receiptQueue}
+          onSaveDraft={saveAndLeave}
           submitErrorMessage={receiptSubmitError}
           getIssueReason={getReceiptItemIssueReason}
           onBack={() => setScreen("receiptReview")}
           onCheckVirtual={checkVirtualForReceiptItem}
-          onCommit={commitReceipt}
+          onCommit={() => void submitReceipt()}
           onGenerateVirtual={generateVirtualForReceiptItem}
           onIssues={() => setScreen("receiptIssues")}
           onRegeneratePreviewSerials={
@@ -6865,13 +6942,14 @@ function MobileApp({
 
       {screen === "receiptIssues" && (
         <ReceiptIssuesScreen
+          onSaveDraft={receiptQueue.length ? saveAndLeave : undefined}
           eligibleCount={eligibleReceiptItems.length}
           getIssueReason={getReceiptItemIssueReason}
           items={receiptIssueItems}
           submitErrorMessage={receiptSubmitError}
           onBack={() => setScreen("receiptMatch")}
           onCheckVirtual={checkVirtualForReceiptItem}
-          onCommit={commitReceipt}
+          onCommit={() => void submitReceipt()}
           onGenerateVirtual={generateVirtualForReceiptItem}
           onRemove={removeReceiptItem}
           onSelectPrice={selectReceiptPriceMaster}
@@ -6916,6 +6994,7 @@ function MobileApp({
               setScreen("receiptIssues");
               return;
             }
+            setManualDraft(undefined);
             setScreen("stocks");
           }}
         />
@@ -7017,6 +7096,9 @@ function MobileApp({
 
       {screen === "stocks" && (
         <StocksScreen
+          draftScope={draftScope}
+          initialDraft={manualDraft}
+          onSaveDraft={saveAndLeave}
           account={authAccount}
           candidates={manualReceiptCandidates}
           message={stocksMessage}
@@ -7055,7 +7137,7 @@ function MobileApp({
         />
       )}
 
-      {mode === "receipt" && scanExpiryNotice && (
+      {screen === "scan" && mode === "receipt" && scanExpiryNotice && (
         <div className="scan-expiry-modal" role="status" aria-live="polite">
           <span>유효기간</span>
           <strong>{scanExpiryNotice.display}</strong>
@@ -7068,7 +7150,7 @@ function MobileApp({
           eligibleCount={eligibleReceiptItems.length}
           issueCount={receiptIssueItems.length}
           onCancel={() => setReceiptPartialConfirmOpen(false)}
-          onConfirm={() => void commitReceipt({ partialConfirmed: true })}
+          onConfirm={() => void submitReceipt(true)}
           onIssues={() => {
             setReceiptPartialConfirmOpen(false);
             setScreen("receiptIssues");
@@ -7174,6 +7256,7 @@ function ScanScreen({
   onRefocusCamera,
   onRefreshCamera,
   onReview,
+  onSaveDraft,
   onScanCodeMode,
   onScanPerformanceMode,
   onScannerEngine,
@@ -7208,6 +7291,7 @@ function ScanScreen({
   onRefocusCamera: () => void;
   onRefreshCamera: () => void;
   onReview: () => void;
+  onSaveDraft: () => void;
   onScanCodeMode: (mode: ScanCodeMode) => void;
   onScanPerformanceMode: () => void;
   onScannerEngine: () => void;
@@ -7531,13 +7615,14 @@ function ScanScreen({
             <strong>{lastScanName}</strong>
           </div>
           {isReceipt && queueCount > 0 && (
-            <button
-              className="scan-receipt-button"
-              type="button"
-              onClick={onReview}
-            >
-              <span>입고 신청</span>
-            </button>
+            <div className="receipt-actions">
+              <button type="button" className="scan-draft-button" onClick={onSaveDraft}>
+                임시 저장
+              </button>
+              <button className="scan-receipt-button" type="button" onClick={onReview}>
+                입고 신청
+              </button>
+            </div>
           )}
         </div>
       </section>
@@ -7593,6 +7678,8 @@ function apiStateLabel(state: ApiState) {
 }
 
 function WholesalerScreen({
+  draftScope,
+  onResume,
   currentWholesalerName,
   favoriteScope,
   favoriteApi,
@@ -7612,6 +7699,8 @@ function WholesalerScreen({
   onRecentStock,
   onStart,
 }: {
+  draftScope: string | null;
+  onResume: (draft: ReceiptDraft) => void;
   currentWholesalerName?: string;
   favoriteScope: string | null;
   favoriteApi?: WholesalerFavoritesApi;
@@ -7709,6 +7798,9 @@ function WholesalerScreen({
         )}
       </div>
       <section className="scroll-body mobile-wholesaler-body">
+        {!hasQuery && !hasPreservedQueue && draftScope && (
+          <ReceiptDraftList scope={draftScope} manualOnly={manualOnly} onResume={onResume} />
+        )}
         {!manualOnly && !hasQuery && (
           <MobileWholesalerHome
             favorites={favoriteItems}
@@ -7892,7 +7984,7 @@ type ReceiptCandidateSheetState =
     };
 
 function ReceiptReviewScreen({
-  increase,
+  onSaveDraft,
   issueItems,
   queue,
   readyItems,
@@ -7903,7 +7995,7 @@ function ReceiptReviewScreen({
   onNext,
   onRemove,
 }: {
-  increase: number;
+  onSaveDraft: () => void;
   issueItems: ReceiptQueueItem[];
   queue: ReceiptQueueItem[];
   readyItems: ReceiptQueueItem[];
@@ -7918,51 +8010,24 @@ function ReceiptReviewScreen({
     <>
       <Header
         title="입고 확인"
-        note={selectedWholesaler?.name ?? ""}
         onBack={onBack}
+        onSaveDraft={queue.length ? onSaveDraft : undefined}
       />
       <section className="scroll-body receipt-review-body">
-        <div className="metrics is-three">
-          <Metric
-            label="입고 가능"
-            value={`${readyItems.length}`}
-            unit="건"
-            blue
-          />
-          <Metric
-            label="예상 재고 증가"
-            value={`+${increase}`}
-            unit="개"
-            blue
-          />
-          <Metric
-            label="확인 필요"
-            value={`${issueItems.length}`}
-            unit="건"
-            danger={issueItems.length > 0}
-          />
-        </div>
         {queue.length > 0 ? (
           <>
             {readyItems.length > 0 && (
-              <>
-                <div className="section-label">입고 가능</div>
-                <div className="list-card">
-                  {readyItems.map((item) => (
-                    <DrugRow
-                      key={item.id}
-                      item={item}
-                      delta={item.drug.productTotalQuantity}
-                      state="ready"
-                      onRemove={onRemove}
-                    />
-                  ))}
-                </div>
-              </>
+              <ReceiptStatement
+                content={{ kind: "scan", items: readyItems }}
+                wholesaler={selectedWholesaler?.name ?? ""}
+                onRemove={onRemove}
+              />
             )}
             {issueItems.length > 0 && (
               <>
-                <div className="section-label">확인 필요</div>
+                <div className="section-label">
+                  확인 필요 {issueItems.length}건 · 합계 제외
+                </div>
                 <div className="list-card">
                   {issueItems.map((item) => (
                     <DrugRow
@@ -8005,6 +8070,7 @@ function ReceiptReviewScreen({
 }
 
 function ReceiptMatchScreen({
+  onSaveDraft,
   commitBlockedReason,
   eligibleCount,
   issueCount,
@@ -8023,6 +8089,7 @@ function ReceiptMatchScreen({
   onVirtualCode,
   onVirtualName,
 }: {
+  onSaveDraft: () => void;
   commitBlockedReason: string;
   eligibleCount: number;
   issueCount: number;
@@ -8111,6 +8178,7 @@ function ReceiptMatchScreen({
     <>
       <Header
         title="매칭 결과"
+        onSaveDraft={queue.length ? onSaveDraft : undefined}
         note={
           nonEmptyGroups.length > 0
             ? `${activeStepIndex + 1}/${nonEmptyGroups.length}`
@@ -8164,32 +8232,58 @@ function ReceiptMatchScreen({
                     activeGroup.items.length >= 4 ? "is-scrollable" : ""
                   }`}
                 >
-                  {activeGroup.items.map((item) => (
-                    <ReceiptMatchItem
-                      key={item.id}
-                      getIssueReason={getIssueReason}
-                      item={item}
-                      onCheckVirtual={onCheckVirtual}
-                      onGenerateVirtual={onGenerateVirtual}
-                      onOpenPriceCandidates={(nextItem, candidates) =>
-                        setCandidateSheet({
-                          candidates,
-                          item: nextItem,
-                          kind: "price",
-                        })
-                      }
-                      onOpenStockCandidates={(nextItem, candidates) =>
-                        setCandidateSheet({
-                          candidates,
-                          item: nextItem,
-                          kind: "stock",
-                        })
-                      }
-                      onVirtualCode={onVirtualCode}
-                      onVirtualName={onVirtualName}
-                      onSelectQuantity={onSelectQuantity}
-                    />
-                  ))}
+                  {groupReceiptScans(activeGroup.items, getIssueReason).map(
+                    (items) => {
+                      const editors = items.map((item) => (
+                        <ReceiptMatchItem
+                          key={item.id}
+                          getIssueReason={getIssueReason}
+                          item={item}
+                          onCheckVirtual={onCheckVirtual}
+                          onGenerateVirtual={onGenerateVirtual}
+                          onOpenPriceCandidates={(nextItem, candidates) =>
+                            setCandidateSheet({
+                              candidates,
+                              item: nextItem,
+                              kind: "price",
+                            })
+                          }
+                          onOpenStockCandidates={(nextItem, candidates) =>
+                            setCandidateSheet({
+                              candidates,
+                              item: nextItem,
+                              kind: "stock",
+                            })
+                          }
+                          onVirtualCode={onVirtualCode}
+                          onVirtualName={onVirtualName}
+                          onSelectQuantity={onSelectQuantity}
+                        />
+                      ));
+                      if (items.length === 1) return editors[0];
+                      const { id, drug } = items[0];
+                      return (
+                        <details key={id} className="receipt-match-group">
+                          <summary>
+                            <span>
+                              <strong>{drug.name}</strong>
+                              <small>
+                                {currency(drug.productTotalQuantity)}개 ×{" "}
+                                {items.length}
+                                {drug.boxPackage ? "박스" : "포장"} · 합계{" "}
+                                {currency(
+                                  drug.productTotalQuantity * items.length,
+                                )}
+                                개
+                              </small>
+                            </span>
+                            <ChevronDown size={18} aria-hidden="true" />
+                          </summary>
+                          {editors}
+                        </details>
+                      );
+                    },
+                  )}
                 </div>
               ) : (
                 <div className="empty-state compact">
@@ -8282,6 +8376,7 @@ function ReceiptMatchScreen({
 }
 
 function ReceiptIssuesScreen({
+  onSaveDraft,
   items,
   eligibleCount,
   submitErrorMessage,
@@ -8297,6 +8392,7 @@ function ReceiptIssuesScreen({
   onVirtualCode,
   onVirtualName,
 }: {
+  onSaveDraft?: () => void;
   items: ReceiptQueueItem[];
   eligibleCount: number;
   submitErrorMessage: string;
@@ -8322,7 +8418,12 @@ function ReceiptIssuesScreen({
 
   return (
     <>
-      <Header title="미해결 이슈" note={`${items.length}건`} onBack={onBack} />
+      <Header
+        title="미해결 이슈"
+        note={`${items.length}건`}
+        onBack={onBack}
+        onSaveDraft={onSaveDraft}
+      />
       <section className="scroll-body receipt-issues-body">
         {items.length > 0 ? (
           <div className="receipt-fix-list">
@@ -9192,54 +9293,34 @@ function DoneScreen({
             ? `${receiptSummary?.count ?? 0}건이 재고에 반영되었습니다.`
             : `${returnSummary?.quantity ?? 0}개가 재고에서 차감되었습니다.`}
         </p>
-        <div className="summary-card">
-          {isReceipt ? (
-            <>
-              <SummaryLine
-                label="도매처"
-                value={receiptSummary?.wholesalerName}
-              />
-              <SummaryLine
-                label="입고 품목"
-                value={`${receiptSummary?.count ?? 0}종`}
-              />
-              <SummaryLine
-                label="재고 증가"
-                value={`+${receiptSummary?.increase ?? 0}개`}
-                blue
-              />
-              <SummaryLine
-                label="보정 필요"
-                value={`미등록 ${receiptSummary?.missing ?? 0}건`}
-                red
-              />
-              {(receiptSummary?.shortageNotices.length ?? 0) > 0 && (
-                <SummaryLine
-                  label="초과 처방 연결 후보"
-                  value={`${receiptSummary?.shortageNotices.length ?? 0}건`}
-                  red
-                />
-              )}
-            </>
-          ) : (
-            <>
-              <SummaryLine label="약품" value={returnSummary?.drugName} />
-              <SummaryLine
-                label="도매처"
-                value={returnSummary?.wholesalerName}
-              />
-              <SummaryLine
-                label="반품 수량"
-                value={`-${returnSummary?.quantity ?? 0}개`}
-                red
-              />
-              <SummaryLine
-                label="현재 재고"
-                value={`${returnSummary?.stockAfter ?? 0}개`}
-              />
-            </>
-          )}
-        </div>
+        {isReceipt && receiptSummary ? (
+          <>
+            {receiptSummary.missing > 0 && (
+              <p className="receipt-bottom-warning">
+                확인 필요 {receiptSummary.missing}건은 입고에서 제외했어요.
+              </p>
+            )}
+            <ReceiptStatement
+              content={{ kind: "scan", items: receiptSummary.items }}
+              at={receiptSummary.completedAt}
+              wholesaler={receiptSummary.wholesalerName}
+            />
+          </>
+        ) : (
+          <div className="summary-card">
+            <SummaryLine label="약품" value={returnSummary?.drugName} />
+            <SummaryLine label="도매처" value={returnSummary?.wholesalerName} />
+            <SummaryLine
+              label="반품 수량"
+              value={`-${returnSummary?.quantity ?? 0}개`}
+              red
+            />
+            <SummaryLine
+              label="현재 재고"
+              value={`${returnSummary?.stockAfter ?? 0}개`}
+            />
+          </div>
+        )}
         {isReceipt && (receiptSummary?.shortageNotices.length ?? 0) > 0 && (
           <div className="receipt-shortage-notice">
             <strong>입고 재고와 연결할 초과 처방이 있습니다.</strong>
@@ -9279,6 +9360,9 @@ function DoneScreen({
 }
 
 function StocksScreen({
+  draftScope,
+  initialDraft,
+  onSaveDraft,
   account,
   candidates,
   message,
@@ -9289,6 +9373,9 @@ function StocksScreen({
   onSubmit,
   wholesaler,
 }: {
+  draftScope: string | null;
+  initialDraft?: Extract<ReceiptDraft, { kind: "manual" }>;
+  onSaveDraft: () => void;
   account?: AuthAccount | null;
   candidates: ManualReceiptCandidate[];
   message: string;
@@ -9303,9 +9390,17 @@ function StocksScreen({
   const [selectedCandidate, setSelectedCandidate] =
     useState<ManualReceiptCandidate | null>(null);
   const [packageCount, setPackageCount] = useState(1);
-  const [cart, setCart] = useState<ManualReceiptCartItem[]>([]);
+  const [cart, setCart] = useState<ManualReceiptCartItem[]>(
+    initialDraft?.items ?? [],
+  );
+  const manualDraft = useReceiptDraft(
+    draftScope,
+    wholesaler,
+    { kind: "manual", items: cart },
+    initialDraft?.id,
+  );
   const [view, setView] = useState<"search" | "quantity" | "cart" | "success">(
-    "search",
+    initialDraft ? "cart" : "search",
   );
   const [submitState, setSubmitState] = useState<
     "idle" | "saving" | "success" | "error"
@@ -9393,6 +9488,8 @@ function StocksScreen({
 
   function summarize(items: ManualReceiptCartItem[]): ManualReceiptSummary {
     return {
+      items,
+      completedAt: Date.now(),
       itemCount: items.length,
       packageCount: items.reduce((sum, item) => sum + item.packageCount, 0),
       totalQuantity: items.reduce(
@@ -9434,6 +9531,11 @@ function StocksScreen({
           <strong>{summary.itemCount}개 약품</strong>
           <h1>{currency(summary.packageCount)}통 입고했어요</h1>
           <p>재고에 총 {currency(summary.totalQuantity)}개가 증가했습니다.</p>
+          <ReceiptStatement
+            content={{ kind: "manual", items: summary.items }}
+            at={summary.completedAt}
+            wholesaler={wholesaler?.name ?? ""}
+          />
         </section>
         <BottomBar>
           <button
@@ -9452,15 +9554,27 @@ function StocksScreen({
     );
   }
 
+  function pauseCart() {
+    if (manualDraft.save(true)) onSaveDraft();
+  }
+
   if (view === "cart") {
     return (
       <>
         <Header
           title="입고 장바구니"
-          note={`${cart.length}품목`}
-          onBack={() => setView("search")}
+          onSaveDraft={
+            cart.length && submitState !== "saving" ? pauseCart : undefined
+          }
+          onBack={
+            submitState === "saving" ? undefined : () => setView("search")
+          }
         />
-        <section className="scroll-body manual-receipt-cart-body">
+        <section
+          className="scroll-body manual-receipt-cart-body"
+          {...(submitState === "saving" ? { inert: "" } : {})}
+        >
+          <strong>{wholesaler?.name}</strong>
           {cart.length === 0 ? (
             <div className="empty-state manual-receipt-empty">
               <ShoppingCart size={30} />
@@ -9690,7 +9804,7 @@ function StocksScreen({
     <>
       <Header
         title="간편 입고"
-        note={cart.length > 0 ? `장바구니 ${cart.length}` : undefined}
+        onSaveDraft={cart.length ? pauseCart : undefined}
         onBack={onBack}
       />
       <section className="scroll-body stock-adjust-list-body manual-receipt-search-body">
@@ -9926,10 +10040,12 @@ function AccountScreen({
 }
 
 function Header({
+  onSaveDraft,
   note,
   title,
   onBack,
 }: {
+  onSaveDraft?: () => void;
   note?: string;
   title: string;
   onBack?: () => void;
@@ -9938,9 +10054,21 @@ function Header({
 
   return (
     <header className={`page-header ${hasBack ? "has-back" : "no-back"}`}>
-      {onBack && <button className="back-btn" type="button" onClick={onBack} />}
+      {onBack && (
+        <button
+          className="back-btn"
+          type="button"
+          aria-label="뒤로 가기"
+          onClick={onBack}
+        />
+      )}
       <strong>{title}</strong>
       {note && <span>{note}</span>}
+      {onSaveDraft && (
+        <button className="receipt-pause" type="button" onClick={onSaveDraft}>
+          임시 저장
+        </button>
+      )}
     </header>
   );
 }
