@@ -222,6 +222,16 @@
 .iv-dialog h2:focus {
   outline: none;
 }
+.iv-dialog .iv-code-change {
+  margin-top: 8px;
+  min-height: 46px;
+}
+.iv-code-compare span {
+  font-size: var(--font-sm);
+}
+.iv-code-edit input:focus:not([aria-invalid="true"]) {
+  outline: 2px solid var(--blue);
+}
 @media (max-height: 740px) {
   .iv-dialog {
     max-height: 94svh;

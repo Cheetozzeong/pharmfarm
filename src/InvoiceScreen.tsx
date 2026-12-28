@@ -24,7 +24,7 @@ import {
   parseInvoice,
   invoiceErrors,
 } from "./invoice";
-import type { InvoiceLine } from "./invoice";
+import type { InvoiceCorrection, InvoiceLine } from "./invoice";
 import type { ManualReceiptCartItem, ReceiptQueueItem } from "./App";
 import "./InvoiceScreen.css";
 
@@ -938,7 +938,7 @@ function ManualLine({
   add: Add;
   back: () => void;
 }) {
-  const [keyword, setKeyword] = useState(row.code || row.name);
+  const [keyword, setKeyword] = useState(row.name.trim());
   const [countText, setCountText] = useState(String(row.count - row.found));
   const count = quantityValue(countText);
   const [items, setItems] = useState<Candidate[]>([]);
@@ -950,7 +950,10 @@ function ManualLine({
     setPicked(undefined);
     setItems([]);
     setMessage("");
-    if (keyword.trim().length < 2) return;
+    if (keyword.trim().length < 2) {
+      setMessage("약품명을 두 글자 이상 입력해 주세요.");
+      return;
+    }
     const timer = setTimeout(async () => {
       setMessage("약품 검색 중…");
       try {
@@ -960,7 +963,7 @@ function ManualLine({
           setMessage(
             result.some((c) => c.pc)
               ? ""
-              : "약품명 또는 포장 표준코드로 다시 검색해 주세요. 등록된 제품 코드가 있어야 입고할 수 있어요.",
+              : "검색 결과가 없어요. 약품명의 일부만 입력해 보세요.",
           );
         }
       } catch {
@@ -1004,12 +1007,15 @@ function ManualLine({
           실제 수령 수량을 먼저 확인하세요.
         </p>
         <h3>1. 약품과 포장 단위 선택</h3>
-        <p>
-          보험코드가 없는 약은 등록된 제품을 골라 임의 약품으로 관리할 수
-          있어요.
-        </p>
+        <p>약품명으로 검색한 뒤 함량과 포장 단위를 확인해 주세요.</p>
         <input
+          type="search"
           aria-label="약품 검색"
+          placeholder="약품명으로 검색"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
           value={keyword}
           disabled={busy}
           onChange={(e) => setKeyword(e.target.value)}
@@ -1118,12 +1124,216 @@ export function InvoiceDeferChoice({
   );
 }
 
+type CodeReviewProps = {
+  lookupCode: Parameters<typeof invoiceNames>[1];
+  correct: (id: string, values: InvoiceCorrection) => void;
+};
+
+function InvoiceCodeReview({
+  mismatch: { row, label, scannedCode, blocked },
+  item,
+  lookupCode,
+  correct,
+  choose,
+}: CodeReviewProps & {
+  mismatch: NonNullable<ReturnType<typeof matchInvoice>["codeMismatch"]>;
+  item: ReceiptQueueItem;
+  choose: (line?: InvoiceLine) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [code, setCode] = useState(row.code || "");
+  const [lot, setLot] = useState(row.lot);
+  const [manualName, setManualName] = useState<string>();
+  const [lookup, setLookup] = useState<{ code: string; name: string }>();
+  const [submitted, setSubmitted] = useState(false);
+  const codeField = useRef<HTMLInputElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const scannedLot = item.qr.lot.trim();
+  const value = code.trim();
+  const validCode = !!value && !invoiceErrors({ ...row, code: value }).code;
+  const useScan =
+    !!scannedCode && value === scannedCode && !!item.drug.drugMasterId;
+  const needsLookup = validCode && value !== row.code && !useScan;
+  const waiting = needsLookup && lookup?.code !== value;
+  const name =
+    manualName ??
+    (value === row.code
+      ? row.name
+      : useScan
+        ? item.drug.name
+        : lookup?.code === value
+          ? lookup.name
+          : "");
+  useEffect(() => {
+    if (!editing || !waiting) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const names = await invoiceNames([value], lookupCode, controller.signal);
+      if (controller.signal.aborted) return;
+      const options = names.get(value);
+      setLookup({ code: value, name: options?.length === 1 ? options[0] : "" });
+    }, 300);
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setLookup({ code: value, name: "" });
+    }, 8000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [editing, waiting, value, lookupCode]);
+  if (editing) {
+    return (
+      <form
+        className="iv-code-edit"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSubmitted(true);
+          if (!validCode || !name.trim()) {
+            (validCode ? nameField : codeField).current?.focus();
+            return;
+          }
+          correct(row.id, { code: value, name: name.trim(), lot: lot.trim() });
+        }}
+      >
+        <h2>명세서 수정</h2>
+        <p>
+          {row.found
+            ? `이미 담은 ${row.found}개는 그대로 두고 남은 수량만 수정해요.`
+            : "이 행만 수정해요. 촬영한 약품은 담지 않아요."}
+        </p>
+        <label>
+          보험코드 또는 표준코드
+          <input
+            ref={codeField}
+            type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            value={code}
+            aria-invalid={submitted && !validCode}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setManualName(undefined);
+              setSubmitted(false);
+            }}
+          />
+        </label>
+        {submitted && !validCode && (
+          <p role="alert" className="iv-error">
+            보험코드 9자리 또는 표준코드 13~14자리를 입력해 주세요.
+          </p>
+        )}
+        <label>
+          약품명
+          <input
+            ref={nameField}
+            type="text"
+            value={name}
+            aria-invalid={submitted && !name.trim()}
+            placeholder={waiting ? "약품명 조회 중…" : "약품명과 함량"}
+            onChange={(e) => setManualName(e.target.value)}
+          />
+        </label>
+        {((submitted && !name.trim()) ||
+          (needsLookup && !waiting && !name.trim())) && (
+          <p role="alert" className="iv-error">
+            약품명을 확인하고 직접 입력해 주세요.
+          </p>
+        )}
+        <label>
+          제조번호
+          <input
+            type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            value={lot}
+            onChange={(e) => setLot(e.target.value)}
+          />
+        </label>
+        <button
+          className="iv-main iv-wide"
+          type="submit"
+          disabled={waiting && !manualName?.trim()}
+        >
+          저장하고 다시 촬영
+        </button>
+        <button
+          className="iv-wide"
+          type="button"
+          onClick={() => {
+            setEditing(false);
+            setCode(row.code || "");
+            setLot(row.lot);
+            setManualName(undefined);
+            setSubmitted(false);
+          }}
+        >
+          취소
+        </button>
+      </form>
+    );
+  }
+  return (
+    <>
+      <h2 tabIndex={-1}>
+        현재 찾는 {label}는 {row.code}입니다
+      </h2>
+      <p>지금 촬영한 약품이 맞나요?</p>
+      <div className="iv-compare iv-code-compare">
+        <small>명세서</small>
+        <strong>{row.name}</strong>
+        <span>
+          {label} {comparison(row.code || "", scannedCode)}
+        </span>
+        <span>제조번호 {comparison(row.lot, scannedLot)}</span>
+        <small>촬영한 약품</small>
+        <strong>{item.drug.name || "약품명 미확인"}</strong>
+        <span>
+          {label}{" "}
+          {scannedCode ? comparison(scannedCode, row.code || "") : "미확인"}
+        </span>
+        <span>제조번호 {comparison(scannedLot, row.lot)}</span>
+      </div>
+      <p>
+        {blocked ||
+          (row.lot
+            ? "제조번호는 일치해요. 약품명과 함량, 포장 단위를 확인해 주세요."
+            : "명세서에 제조번호가 없어요. 약품명과 함량, 포장 단위를 확인해 주세요.")}
+      </p>
+      {!blocked && (
+        <button className="iv-main" onClick={() => choose(row)}>
+          맞아요, 1개 담기
+        </button>
+      )}
+      <button
+        className={blocked ? "iv-main" : "iv-soft iv-code-change"}
+        onClick={() => {
+          flushSync(() => setEditing(true));
+          codeField.current?.focus({ preventScroll: true });
+          codeField.current?.scrollIntoView({ block: "center" });
+        }}
+      >
+        아니요, 명세서 수정
+      </button>
+      <button className="iv-wide" onClick={() => choose()}>
+        담지 않고 다시 촬영
+      </button>
+    </>
+  );
+}
+
 export function InvoiceChoice({
   queue,
   lines,
   item,
   choose,
-}: {
+  lookupCode,
+  correct,
+}: CodeReviewProps & {
   queue: ReceiptQueueItem[];
   lines: InvoiceLine[];
   item: ReceiptQueueItem;
@@ -1139,7 +1349,24 @@ export function InvoiceChoice({
     dialog.scrollTop = 0;
     return () => dialog.close();
   }, []);
-  const { confirm, review } = matchInvoice(lines, queue, item);
+  const { confirm, review, codeMismatch } = matchInvoice(lines, queue, item);
+  if (codeMismatch)
+    return (
+      <dialog
+        ref={modal}
+        aria-label="명세서 코드 확인"
+        className="invoice iv-dialog"
+        onCancel={() => choose()}
+      >
+        <InvoiceCodeReview
+          mismatch={codeMismatch}
+          item={item}
+          choose={choose}
+          lookupCode={lookupCode}
+          correct={correct}
+        />
+      </dialog>
+    );
   if (!confirm) return null;
   const scannedLot = item.qr.lot.trim();
   const zeroOrO = Array.from(confirm.lot).some((letter, i) =>

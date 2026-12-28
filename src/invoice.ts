@@ -214,6 +214,35 @@ export function remainingInvoice(
     .filter((line) => line.count > 0);
 }
 
+export type InvoiceCorrection = Pick<InvoiceLine, "code" | "name" | "lot">;
+
+export function correctInvoiceRow(
+  lines: InvoiceLine[],
+  queue: ReceiptQueueItem[],
+  id: string,
+  correction: InvoiceCorrection,
+) {
+  const row = invoiceGuide(lines, queue).openLots.find((r) => r.id === id);
+  if (!row) return lines;
+  const { name, code, lot } = correction;
+  if (name === row.name && code === row.code && lot === row.lot) return lines;
+  return lines.flatMap((line) => {
+    if (line.id !== id) return [line];
+    const updated = { ...line, name, code, lot };
+    if (!row.found) return [updated];
+    // Keep previously scanned packs attached to their original product.
+    return [
+      { ...line, count: row.found, deferred: undefined },
+      {
+        ...updated,
+        id: crypto.randomUUID(),
+        count: line.count - row.found,
+        deferred: row.pending || undefined,
+      },
+    ];
+  });
+}
+
 // A code identifies the product even when the printed names differ. Without
 // codes, group only identical names (including strength and dosage form).
 const productKey = (row: InvoiceLine) =>
@@ -384,7 +413,41 @@ export function matchInvoice(
   const code = normalizedCode(target.code);
   const exactCode = (value: string) =>
     value === item.qr.pc || value === item.drug.insuranceCode;
-  if (code && !exactCode(code)) return { error: "지금 찾는 약품이 아니에요" };
+  if (code && !exactCode(code)) {
+    const insurance = code.length === 9;
+    const label = insurance ? "보험코드" : "표준코드";
+    const scannedCode = insurance
+      ? /^\d{9}$/.test(item.drug.insuranceCode)
+        ? item.drug.insuranceCode
+        : ""
+      : item.qr.pc;
+    const otherRow = lines.some((line) => {
+      if (line.id === target.id) return false;
+      const other = normalizedCode(line.code);
+      return (
+        (other
+          ? exactCode(other)
+          : compactName(line.name) === compactName(item.drug.name)) &&
+        (!line.lot || line.lot === lot)
+      );
+    });
+    const blocked =
+      !item.drug.drugMasterId || !scannedCode
+        ? `촬영한 약품의 ${label}를 확인할 수 없어요.`
+        : otherRow
+          ? "촬영한 약품은 명세서의 다른 행과 일치해요."
+          : target.lot && target.lot !== lot
+            ? lot
+              ? "제조번호도 달라요."
+              : "QR에서 제조번호를 읽지 못했어요."
+            : !target.lot && !similarName(target.name, item.drug.name)
+              ? "제조번호가 없고 약품명도 달라요."
+              : "";
+    return {
+      error: `${label}를 확인해 주세요`,
+      codeMismatch: { row: target, label, scannedCode, blocked },
+    };
+  }
   if (!item.drug.drugMasterId) return { error: "제품 정보를 확인할 수 없어요" };
   const nameDiff =
     !code && compactName(target.name) !== compactName(item.drug.name);
@@ -417,6 +480,9 @@ export function matchInvoice(
 
 export function invoiceMatchDetail(row: InvoiceLine, item: ReceiptQueueItem) {
   const scannedLot = item.qr.lot.trim();
+  const code = normalizedCode(row.code);
+  if (code && code !== item.qr.pc && code !== item.drug.insuranceCode)
+    return `${code.length === 9 ? "보험코드" : "표준코드"} 직접 확인 · ${row.lot ? "제조번호 일치" : "제조번호 비교 생략"}`;
   if (row.lot) {
     return row.lot === scannedLot
       ? `제조번호 일치 · ${row.lot}`
@@ -485,7 +551,7 @@ export async function invoiceNames(
   codes: string[],
   search: (keyword: string, signal: AbortSignal) => Promise<InvoiceCandidate[]>,
   signal: AbortSignal,
-  progress: (fraction: number) => void,
+  progress?: (fraction: number) => void,
 ) {
   const unique = [...new Set(codes.filter((c) => productCode.test(c)))];
   const results = new Map<string, string[]>();
@@ -514,7 +580,7 @@ export async function invoiceNames(
             .filter((n) => n && n !== "미확인 약품"),
         ),
       ]);
-      progress(results.size / unique.length);
+      progress?.(results.size / unique.length);
     }
   }
   await Promise.all(Array.from({ length: Math.min(unique.length, 3) }, next));

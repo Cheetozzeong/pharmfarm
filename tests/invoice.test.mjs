@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   changeInvoiceDeferral,
+  correctInvoiceRow,
   invoiceGuide,
   invoiceMatchDetail,
   inferInvoiceColumns,
@@ -105,6 +106,65 @@ test("only the current product can receive a scan", () => {
   assert.equal(invoiceGuide(rows, [scan(a)]).target.id, "a");
   assert.equal(invoiceGuide(rows, [scan(a), scan(a)]).target.id, "b");
   assert.ok(matchInvoice(rows, [scan(a), scan(a)], scan(a)).error);
+});
+test("코드가 다르면 제조번호가 일치해도 자동으로 담지 않고 해당 행을 비교한다", () => {
+  const later = { ...a, id: "later", lot: "9999" };
+  const item = scan({ ...later, code: "012345679" });
+  const result = matchInvoice([a, later], [], item);
+  assert.equal(result.auto, undefined);
+  assert.equal(result.confirm, undefined);
+  assert.equal(result.codeMismatch.row.id, later.id);
+  assert.equal(result.codeMismatch.label, "보험코드");
+  assert.equal(result.codeMismatch.scannedCode, item.drug.insuranceCode);
+  assert.equal(result.codeMismatch.blocked, "");
+  assert.match(invoiceMatchDetail(later, item), /보험코드 직접 확인/);
+  const standard = matchInvoice(
+    [{ ...later, code: "8801234567891" }],
+    [],
+    item,
+  );
+  assert.equal(standard.codeMismatch.label, "표준코드");
+  assert.equal(standard.codeMismatch.scannedCode, item.qr.pc);
+});
+test("다른 행의 QR, 제조번호 불일치, 미확인 보험코드는 바로 담을 수 없다", () => {
+  const other = { ...a, id: "other", code: "012345679" };
+  const item = scan(other);
+  assert.match(
+    matchInvoice([a, other], [], item).codeMismatch.blocked,
+    /다른 행/,
+  );
+  assert.match(
+    matchInvoice([{ ...a, lot: "9999" }], [], item).codeMismatch.blocked,
+    /제조번호/,
+  );
+  item.drug.insuranceCode = "3PF001234";
+  assert.equal(matchInvoice([a], [], item).codeMismatch.scannedCode, "");
+  assert.match(
+    matchInvoice([a], [], item).codeMismatch.blocked,
+    /확인할 수 없어요/,
+  );
+});
+test("코드 수정 시 기존 QR과 임의 처리 수량을 유지하고 남은 수량만 정정한다", () => {
+  const lines = [{ ...a, count: 4, deferred: 1 }, b];
+  const edit = { name: "수정약", code: "012345679", lot: "ABC01" };
+  const queue = [scan(a)];
+  const updated = correctInvoiceRow(lines, queue, a.id, edit);
+  const guide = invoiceGuide(updated, queue);
+  assert.equal(guide.total, 5);
+  assert.equal(guide.found, 1);
+  assert.equal(guide.deferred, 1);
+  assert.equal(guide.rows[0].code, a.code);
+  assert.equal(guide.rows[0].found, 1);
+  assert.notEqual(guide.target.id, a.id);
+  assert.equal(guide.target.code, edit.code);
+  assert.equal(guide.target.available, 2);
+  assert.equal(
+    matchInvoice(updated, queue, scan(edit)).auto.id,
+    guide.target.id,
+  );
+  assert.equal(updated[2], b);
+  assert.equal(correctInvoiceRow(lines, queue, b.id, edit), lines);
+  assert.equal(correctInvoiceRow(lines, [], a.id, edit)[0].id, a.id);
 });
 test("제조번호가 비어 있어도 약품명이 일치하면 비교 생략을 알리고 바로 담는다", () => {
   const item = scan({ ...c, lot: "ANY" });
