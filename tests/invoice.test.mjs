@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   invoiceGuide,
+  invoiceColumns,
+  invoiceNames,
+  invoiceTotals,
   matchInvoice,
   parseInvoice,
   remainingInvoice,
@@ -129,4 +132,104 @@ test("a receipt draft with only deferred rows is restored and cleared on complet
   assert.equal(invoiceGuide(invoice, []).nextManual.id, "a");
   saveReceiptDraft(storage, "member1", { ...draft, invoice: [] });
   assert.equal(storage.length, 0);
+});
+
+test("invoice headers anchor the quantity per lot and handle different product labels", () => {
+  for (const label of [
+    "품 명",
+    "품 목 명",
+    "상품명",
+    "제품 명",
+    "약품명",
+    "의약품명",
+  ]) {
+    assert.deepEqual(
+      invoiceColumns([
+        label,
+        "총수량",
+        "단가",
+        "금액",
+        "수 량",
+        "유효기한",
+        "제조 번호",
+        "비고",
+      ]),
+      { name: 0, qty: 4, lot: 6, code: 7 },
+    );
+    assert.deepEqual(
+      invoiceColumns(["보험 코드", "제조사", label, "규격", "수량", "단가"]),
+      { name: 2, qty: 4, lot: -1, code: 0 },
+    );
+  }
+  assert.deepEqual(
+    invoiceColumns(["상품명", "금액", "수람", "유효기한", "제조번호", "비고"]),
+    { name: 0, qty: 2, lot: 4, code: 5 },
+  );
+  assert.equal(
+    invoiceColumns(["공급받는자", "수량", "제조번호", "비고"]),
+    undefined,
+  );
+  assert.equal(invoiceColumns(["품명", "총수량", "수람", "비고"]), undefined);
+  assert.equal(invoiceColumns(["품명", "수량", "금액"]), undefined);
+});
+
+test("invoice totals separate products, lots and package counts", () => {
+  const split = [a, { ...a, id: "split", lot: "0008", count: 1 }, b];
+  assert.deepEqual(invoiceTotals(split), { products: 2, total: 4 });
+  assert.equal(invoiceTotals([...split, { ...c, count: 0 }]).total, undefined);
+});
+
+test("master lookup uses each code once, preserves leading zeros and separates uncertain matches", async () => {
+  const seen = [],
+    progress = [];
+  const codes = [
+    "012345678",
+    "012345678",
+    "112345678",
+    "212345678",
+    "312345678",
+    "8801234567890",
+    "",
+  ];
+  const lookup = async (code) => {
+    seen.push(code);
+    if (code === "212345678") throw new Error("network");
+    const item = { insuranceCode: code, pc: "", name: "가정" };
+    if (code === "112345678") return [item, { ...item, name: "나정" }];
+    if (code === "312345678")
+      return [{ ...item, insuranceCode: "312345679", pc: code }];
+    if (code.length === 13) return [{ ...item, insuranceCode: "", pc: code }];
+    return [
+      item,
+      { ...item, insuranceCode: "012-345-678" },
+      { ...item, insuranceCode: "12345678", name: "다정" },
+    ];
+  };
+  const names = await invoiceNames(
+    codes,
+    lookup,
+    new AbortController().signal,
+    (f) => progress.push(f),
+  );
+  assert.equal(seen.length, 5);
+  assert.deepEqual(names.get("012345678"), ["가정"]);
+  assert.deepEqual(names.get("112345678"), ["가정", "나정"]);
+  assert.deepEqual(names.get("212345678"), []);
+  assert.deepEqual(names.get("312345678"), []);
+  assert.deepEqual(names.get("8801234567890"), ["가정"]);
+  assert.deepEqual(progress, [0.2, 0.4, 0.6, 0.8, 1]);
+});
+
+test("cancelling a photo stops outstanding name results", async () => {
+  const job = new AbortController();
+  const result = await invoiceNames(
+    ["012345678"],
+    async (code) => {
+      job.abort();
+      return [{ insuranceCode: code, name: "가정", pc: "" }];
+    },
+    job.signal,
+    () => assert.fail("progress after cancel"),
+  );
+  assert.equal(result.size, 0);
 });

@@ -50,7 +50,7 @@ export function parseInvoice(text: string) {
       .trim()
       .replace(/제\s*조\s*번\s*호/g, "제조번호")
       .replace(/수\s*량/g, "수량")
-      .replace(/(약품|제품|상품|품)\s*명/g, "$1명")
+      .replace(/(약품|제품|상품|품목|품)\s*명/g, "$1명")
       .replace(/lot\s*no\.?/gi, "LOT")
       .replace(/[,，](?=\d{3}(?:\D|$))/g, "");
     const tokens = line.split(/[\s|,;]+/).filter(Boolean);
@@ -62,7 +62,7 @@ export function parseInvoice(text: string) {
       lotIndex = tokens.findIndex((t) => lotHeader.test(t));
       qtyIndex = tokens.findIndex((t) => quantityHeader.test(t));
       nameIndex = tokens.findIndex((t) =>
-        /^(?:약품명|제품명|상품명|품명|품목명)$/.test(t),
+        /^(?:약품명|제품명|상품명|품명|품목명|의약품명)$/.test(t),
       );
       continue;
     }
@@ -212,4 +212,93 @@ export function matchInvoice(
   if (!item.drug.drugMasterId) return { error: "제품 정보를 확인할 수 없어요" };
   if (!target.lot || item.drug.boxPackage) return { confirm: target };
   return { auto: target };
+}
+
+export function invoiceColumns(labels: string[]) {
+  const headings = labels.map((label) =>
+    label
+      .normalize("NFKC")
+      .replace(/[^가-힣a-z]/gi, "")
+      .toUpperCase(),
+  );
+  const name = headings.findIndex((t) =>
+    /^(?:품명|품목명|약품명|상품명|제품명|의약품명)/.test(t),
+  );
+  const qty = headings.findIndex(
+    (t, i) =>
+      quantityHeader.test(t) ||
+      (t === "수람" &&
+        headings[i - 1] === "금액" &&
+        headings[i + 1]?.includes("기한")),
+  );
+  const lot = headings.findIndex(
+    (t) => lotHeader.test(t) || /(?:제소|조)번호$/.test(t),
+  );
+  let code = headings.findIndex((t) =>
+    /(?:보험|험|급여|제품|약품|표준)코드$/.test(t),
+  );
+  if (code < 0) code = headings.indexOf("비고");
+  // On forms with the insurance code in the remarks column, the first
+  // printed code can obscure the heading itself. Verify its contents later.
+  if (
+    code < 0 &&
+    lot === labels.length - 2 &&
+    qty >= 0 &&
+    qty < lot &&
+    headings.includes("금액")
+  )
+    code = lot + 1;
+  if (name < 0 || qty < 0 || code < 0) return;
+  return { name, qty, lot, code };
+}
+
+export function invoiceTotals(rows: InvoiceLine[]) {
+  return {
+    products: new Set(rows.map((row) => row.code || row.name.trim() || row.id))
+      .size,
+    total: rows.every((row) => row.count > 0)
+      ? rows.reduce((sum, row) => sum + row.count, 0)
+      : undefined,
+  };
+}
+
+type InvoiceCandidate = { insuranceCode: string; pc: string; name: string };
+export async function invoiceNames(
+  codes: string[],
+  search: (keyword: string, signal: AbortSignal) => Promise<InvoiceCandidate[]>,
+  signal: AbortSignal,
+  progress: (fraction: number) => void,
+) {
+  const unique = [...new Set(codes.filter((c) => productCode.test(c)))];
+  const results = new Map<string, string[]>();
+  let cursor = 0;
+  async function next() {
+    while (cursor < unique.length && !signal.aborted) {
+      const code = unique[cursor++];
+      let matches: InvoiceCandidate[] = [];
+      try {
+        matches = await search(code, signal);
+      } catch {
+        // A failed lookup should leave only this product for review.
+      }
+      if (signal.aborted) return;
+      const exact = matches.filter(
+        (c) =>
+          (code.length === 9 ? c.insuranceCode : c.pc)?.replace(
+            /[\s-]/g,
+            "",
+          ) === code,
+      );
+      results.set(code, [
+        ...new Set(
+          exact
+            .map((c) => c.name.trim())
+            .filter((n) => n && n !== "미확인 약품"),
+        ),
+      ]);
+      progress(results.size / unique.length);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(unique.length, 3) }, next));
+  return results;
 }

@@ -1,21 +1,5 @@
+import { findGrid } from "./invoiceGrid";
 import { PSM, type Worker } from "tesseract.js";
-
-// Column fractions for landscape invoices, in printed left-to-right order.
-const layouts = {
-  left: {
-    code: [0.088, 0.159],
-    name: [0.236, 0.488],
-    qty: [0.613, 0.642],
-    lot: [0.818, 0.917],
-  },
-  right: {
-    code: [0.91, 0.992],
-    name: [0.104, 0.37],
-    qty: [0.695, 0.719],
-    lot: [0.794, 0.916],
-  },
-};
-type Column = keyof typeof layouts.left;
 type Band = { top: number; bottom: number };
 function bands(
   ctx: CanvasRenderingContext2D,
@@ -81,159 +65,279 @@ function threshold(ctx: CanvasRenderingContext2D) {
   ctx.putImageData(image, 0, 0);
 }
 
-export async function tableText(
+type Row = {
+  code: string;
+  band: Band;
+  lot: string;
+  qty: string;
+  lotImage?: string;
+  continuation?: boolean;
+};
+const middle = (b: Band) => (b.top + b.bottom) / 2;
+export async function readTable(
   canvas: HTMLCanvasElement,
   worker: Worker,
   progress: (value: number) => void,
 ) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  const { width: w, height: h } = canvas;
+  const { height: h, width: w } = canvas;
+  const grid = await findGrid(ctx, worker, progress);
+  if (!grid) return [];
+  const { code, qty, lot, right, cellHeight, name } = grid;
+  // Keep the original for a second pass on cells touching a ruling, and
+  // to show the printed lot beside the editable value on this device.
+  const original = ctx.getImageData(0, 0, w, h);
   threshold(ctx);
   const part = document.createElement("canvas");
   const target = part.getContext("2d", { willReadFrequently: true })!;
   async function read(
-    side: keyof typeof layouts,
-    col: Column,
+    col: "code" | "qty" | "lot",
     band: Band,
-    clean = true,
+    raw = false,
+    trim = 0,
   ) {
-    const mid = (band.top + band.bottom) / 2;
-    // A slight perspective change across the page shifts lines near the edges.
-    const drift =
-      (mid / h - 0.4) *
-      (side === "left"
-        ? col === "code"
-          ? -0.028
-          : col === "lot"
-            ? 0.046
-            : 0
-        : 0.02);
-    const [left, right] = layouts[side][col].map((p) =>
-      Math.round((p + drift) * w),
-    );
-    const width = right - left;
-    const margin = 40;
-    const expected =
-      mid +
-      (side === "left"
-        ? col === "lot"
-          ? -150 * (mid / h - 0.36)
-          : col === "qty"
-            ? 10 - 100 * (mid / h - 0.36)
-            : 6
-        : col === "lot"
-          ? 10
-          : 32);
-    let top = Math.round(expected - margin),
-      bottom = Math.round(expected + margin);
-    const local =
-      col === "qty" || col === "name"
-        ? []
-        : bands(ctx, left, width, top, bottom - top);
-    if (col === "code") {
-      top = band.top - 5;
+    const mid = middle(band),
+      column = grid![col];
+    if (!column) return "";
+    let [left, end] = column.bounds(mid);
+    const overlap = right && band.bottom - band.top > 34;
+    let top = band.top - 5,
       bottom = band.bottom + 7;
-    } else if (local.length) {
-      const line = local.sort(
-        (a, b) => b.bottom - b.top - (a.bottom - a.top),
-      )[0];
-      top = line.top - 4;
-      bottom = line.bottom + 5;
-    } else if (col === "lot") return "";
-    if (col === "qty" || col === "name") {
-      top = Math.round(expected - 27);
+    if (col === "code") {
+      if (right) {
+        if (lot && lot.bounds(mid)[1] === left)
+          end = Math.min(end - 5, left + (left - lot.bounds(mid)[0]) * 0.55);
+        left -= 6;
+      } else {
+        left -= 3;
+        end -= trim === 2 ? 1 : 2;
+      }
+    } else if (col === "qty") {
+      left = Math.max(left + 6, end - 96);
+      end -= 6;
+      const offset = right
+        ? overlap
+          ? 32
+          : Math.min(32, Math.max(12, qty.top - code.top + 6))
+        : 10 - 100 * (mid / h - 0.36);
+      top = Math.round(mid + offset - 27);
       bottom = top + 54;
-    }
-    // A table heading can overlap the first data line. For taller bands,
-    // isolate the lower text baseline before trying to read small digits.
-    if (side === "right" && band.bottom - band.top > 34) {
-      if (col === "lot" && bottom - top > 38) top = bottom - 32;
-      if (col === "qty") top = bottom - 31;
-      if (col === "name") {
-        top -= 22;
-        bottom -= 22;
+      if (overlap) top = bottom - 31;
+    } else {
+      left += right ? 6 : 10;
+      end += right ? -5 : 20;
+      if (right && !overlap) {
+        top = Math.round(mid - 16);
+        bottom = top + 51;
+      } else {
+        const y = Math.round(mid + (right ? 10 : -150 * (mid / h - 0.36)));
+        const local = bands(
+          ctx,
+          Math.round(left),
+          Math.round(end - left),
+          y - 40,
+          80,
+        );
+        const line = local.sort(
+          (a, b) => b.bottom - b.top - (a.bottom - a.top),
+        )[0];
+        if (!line) return "";
+        top = line.top - 4;
+        bottom = line.bottom + 5;
+        if (overlap && bottom - top > 38) top = bottom - 32;
       }
     }
+    left = Math.round(left);
+    const width = Math.round(end) - left;
+    if (width <= 0) return "";
     part.width = width + 28;
     part.height = bottom - top + 24;
     target.fillStyle = "white";
     target.fillRect(0, 0, part.width, part.height);
-    target.drawImage(
-      canvas,
-      left,
-      top,
-      width,
-      bottom - top,
-      14,
-      12,
-      width,
-      bottom - top,
-    );
+    if (raw)
+      target.putImageData(
+        original,
+        14 - left,
+        12 - top,
+        left,
+        top,
+        width,
+        bottom - top,
+      );
+    else
+      target.drawImage(
+        canvas,
+        left,
+        top,
+        width,
+        bottom - top,
+        14,
+        12,
+        width,
+        bottom - top,
+      );
     const bitmap = target.getImageData(0, 0, part.width, part.height);
     const step = 4 * part.width,
-      data8 = bitmap.data;
-    const bw = data8.slice();
+      p = bitmap.data;
+    let ink = 0;
+    if (raw) {
+      for (let i = 0; i < p.length; i += 4) {
+        const gray = 0.213 * p[i] + 0.715 * p[i + 1] + 0.072 * p[i + 2];
+        const contrast = col === "code" ? 4 : 1.8;
+        p[i] = p[i + 1] = p[i + 2] = 128 + (gray - 128) * contrast;
+      }
+      target.putImageData(bitmap, 0, 0);
+      const straight = document.createElement("canvas");
+      straight.width = part.width;
+      straight.height = part.height + 20;
+      const g = straight.getContext("2d")!;
+      g.fillStyle = "white";
+      g.fillRect(0, 0, straight.width, straight.height);
+      g.setTransform(1, 0.04, -code.slope, 1, 4, 2);
+      g.drawImage(part, 0, 0);
+      g.resetTransform();
+      if (trim && col === "code") g.fillRect(0, 0, trim, straight.height);
+      const { data } = await worker.recognize(straight);
+      return data.text.replace(/\s/g, "");
+    }
+    const bw = p.slice();
     for (let i = step * 3; i < bw.length - step * 3; i += 4) {
       if (bw[i]) continue;
       const thin = (d: number) =>
         (bw[i - d] && bw[i + 2 * d]) || (bw[i + d] && bw[i - 2 * d]);
-      if ((thin(4) && col !== "name") || thin(step)) data8.fill(255, i, i + 3);
+      if (thin(4) || thin(step)) p.fill(255, i, i + 3);
+      else ink++;
     }
-    if (
-      clean ||
-      (side === "right" && col === "lot" && band.bottom - band.top > 34)
-    )
+    if (ink < 40 || (col === "lot" && ink < 110)) return "";
+    if (col === "qty" || (col === "code" && (right || trim)) || overlap)
       target.putImageData(bitmap, 0, 0);
     const { data } = await worker.recognize(part);
-    return data.text.trim().replace(/\s/g, "");
+    return data.text.replace(/\s/g, "");
   }
+  progress(31);
   await worker.reinitialize("eng");
   await worker.setParameters({
     tessedit_pageseg_mode: PSM.SINGLE_LINE,
     tessedit_char_whitelist: "0123456789",
   });
-  const tables = [];
-  for (const side of ["left", "right"] as const) {
-    const [a, b] = layouts[side].code;
-    const lines = bands(
-      ctx,
-      Math.floor((a + 0.009) * w),
-      Math.round((b - a - 0.018) * w),
-      Math.floor(h * 0.225),
-      Math.floor(h * 0.605),
-    );
-    const rows = [];
-    for (const band of lines.slice(0, 32)) {
-      let code = await read(side, "code", band, side === "right");
-      if (code.length !== 9 && (code.length >= 6 || side === "left"))
-        code = await read(side, "code", band, side === "left");
-      if (code.length === 9)
-        rows.push({ code, band, name: "", lot: "", qty: "" });
+  const [a, b] = code.bounds(h * 0.5);
+  const start = Math.round(code.top + cellHeight * 0.58);
+  const lines = bands(
+    ctx,
+    Math.round(a + 22),
+    Math.round((b - a) * 0.63),
+    start,
+    Math.min(h - start, Math.round(h * 0.57)),
+  ).slice(0, 40);
+  const rows: Row[] = [];
+  for (const [i, band] of lines.entries()) {
+    let value =
+      right && code.bounds(middle(band))[1] < w
+        ? await read("code", band, true, code.slope > 0.09 ? 22 : 20)
+        : await read("code", band);
+    if (!/^\d{9}$/.test(value))
+      value = await read("code", band, right, right ? 24 : 1);
+    if (right && !/^\d{9}$/.test(value)) value = await read("code", band);
+    if (!right && value.length === 8)
+      value = await read("code", band, false, 2);
+    if (/^\d{9}$/.test(value))
+      rows.push({ code: value, band, lot: "", qty: "" });
+    else if (/^\d{8,10}$/.test(value))
+      rows.push({ code: "", band, lot: "", qty: "" });
+    progress(31 + Math.round((21 * (i + 1)) / lines.length));
+  }
+  if (!rows.some((r) => r.code)) return [];
+  const gaps = rows
+    .slice(1)
+    .map((row, i) => middle(row.band) - middle(rows[i].band))
+    .sort((a, b) => a - b);
+  const pitch = gaps[Math.floor((gaps.length - 1) / 2)];
+  const blank = (x: number, end: number, mid: number) => {
+    const pixels = ctx.getImageData(
+      Math.round(x) + 10,
+      Math.round(mid) - 18,
+      Math.max(1, Math.round(end - x) - 20),
+      36,
+    ).data;
+    let n = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (!pixels[i]) n++;
+    return n < 100;
+  };
+  // A blank code on a printed continuation line is not an OCR failure.
+  // Require both name and code cells to be empty, then verify a distinct
+  // lot and positive quantity below before copying the previous code.
+  if (lot && gaps.length >= 2) {
+    for (let i = rows.length - 1; i > 0; i--) {
+      const prev = rows[i - 1],
+        next = rows[i];
+      const diff = middle(next.band) - middle(prev.band);
+      if (!prev.code || Math.abs(diff / pitch - 2) > 0.22) continue;
+      const mid = Math.round(middle(prev.band) + diff / 2);
+      const [l, r] = code.bounds(mid),
+        [nl, nr] = name.bounds(mid);
+      if (blank(l, r, mid) && blank(nl, nr, mid + name.top - code.top)) {
+        rows.splice(i, 0, {
+          code: prev.code,
+          band: { top: mid - 14, bottom: mid + 14 },
+          lot: "",
+          qty: "",
+          continuation: true,
+        });
+      }
     }
-    tables.push({ rows, side });
   }
-  const { side, rows } = tables.sort(
-    (a, b) => b.rows.length - a.rows.length,
-  )[0];
-  if (!rows.length) {
-    await worker.reinitialize("kor+eng");
-    return "";
+  for (const [i, row] of rows.entries()) {
+    row.qty = await read("qty", row.band);
+    if (!row.qty) row.qty = await read("qty", row.band, true);
+    progress(52 + Math.round((14 * (i + 1)) / rows.length));
   }
-  progress(35);
-  for (const row of rows) row.qty = await read(side, "qty", row.band);
-  progress(50);
   await worker.setParameters({
     tessedit_char_whitelist: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-./",
   });
-  for (const row of rows) row.lot = await read(side, "lot", row.band, false);
-  progress(70);
-  await worker.reinitialize("kor+eng");
-  await worker.setParameters({
-    tessedit_pageseg_mode: PSM.SINGLE_LINE,
-    tessedit_char_whitelist: "",
-  });
-  for (const row of rows) row.name = await read(side, "name", row.band);
+  for (const [i, row] of rows.entries()) {
+    if (lot) {
+      const y = middle(row.band);
+      const [l, r] = lot.bounds(y);
+      const offset = right ? 10 : -150 * (y / h - 0.36);
+      part.width = Math.round(r - l + 8);
+      part.height = 52;
+      target.putImageData(
+        original,
+        4 - Math.round(l),
+        26 - Math.round(y + offset),
+      );
+      row.lotImage = part.toDataURL("image/jpeg", 0.92);
+    }
+    row.lot = await read("lot", row.band);
+    if (
+      right &&
+      row.lot &&
+      row.band.bottom - row.band.top <= 34 &&
+      code.bounds(middle(row.band))[1] < w
+    ) {
+      const raw = await read("lot", row.band, true);
+      if (
+        raw.length > row.lot.length ||
+        (raw.length === row.lot.length && !/^([A-Z]+)0/.test(row.lot))
+      )
+        row.lot = raw;
+    }
+    progress(66 + Math.round((16 * (i + 1)) / rows.length));
+  }
   return rows
-    .map((row) => [row.code, row.name, row.lot, row.qty].join("\t"))
-    .join("\n");
+    .filter((r, i) =>
+      r.continuation
+        ? r.lot &&
+          rows[i - 1].lot &&
+          r.lot !== rows[i - 1].lot &&
+          Number(r.qty) > 0
+        : r.code || (r.lot && Number(r.qty) > 0),
+    )
+    .map((r) => ({
+      code: r.code,
+      lotImage: r.lotImage,
+      lot: r.lot,
+      count: /^[1-9]\d{0,3}$/.test(r.qty) ? Number(r.qty) : 0,
+      continuation: r.continuation,
+    }));
 }

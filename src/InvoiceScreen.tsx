@@ -5,11 +5,14 @@ import {
   Check,
   ChevronRight,
   FileUp,
+  LoaderCircle,
   Plus,
   Trash2,
 } from "lucide-react";
 import {
   invoiceGuide,
+  invoiceTotals,
+  invoiceNames,
   invoiceProgress,
   matchInvoice,
   parseInvoice,
@@ -40,6 +43,7 @@ export function InvoiceScreen({
   onSave,
   onSaveDraft,
   onReview,
+  lookupCode,
   search,
   add,
 }: {
@@ -50,6 +54,7 @@ export function InvoiceScreen({
   onClose: () => void;
   onSave: (rows: InvoiceLine[]) => void;
   onReview: () => void;
+  lookupCode: Parameters<typeof invoiceNames>[1];
   search: Search;
   add: Add;
 }) {
@@ -74,6 +79,27 @@ export function InvoiceScreen({
   const remaining = missing.reduce((n, r) => n + r.count - r.found, 0);
   const active = busy !== null;
   const [checking, setChecking] = useState(false);
+  const [choices, setChoices] = useState(new Map<string, string[]>());
+  const [sources, setSources] = useState(
+    new Map<string, { lotImage?: string; continuation?: boolean }>(),
+  );
+  const totals = invoiceTotals(rows);
+  const stage =
+    busy === null
+      ? ""
+      : busy < 6
+        ? "사진 준비 중"
+        : busy < 31
+          ? "표 제목 찾는 중"
+          : busy < 52
+            ? "보험코드 읽는 중"
+            : busy < 66
+              ? "수량 읽는 중"
+              : busy < 82
+                ? "제조번호 읽는 중"
+                : busy < 100
+                  ? "약품명 조회 중"
+                  : "명세서 확인 완료";
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     body.current?.scrollTo(0, 0);
@@ -100,12 +126,18 @@ export function InvoiceScreen({
   }
   async function read(file?: File) {
     if (!file) return;
+    controller.current?.abort();
     const job = new AbortController();
     controller.current = job;
+    const update = (value: number) => {
+      if (!job.signal.aborted) setBusy(value);
+    };
     const timeout = window.setTimeout(() => {
       job.abort();
       setBusy(null);
-      setInfo("인식 시간이 길어져 중단했어요. 표만 가까이 찍어 주세요.");
+      setInfo(
+        "인식 시간이 길어져 중단했어요. 품명과 수량 제목이 보이도록 표를 가까이 찍어 주세요.",
+      );
     }, 60000);
     job.signal.addEventListener("abort", () => window.clearTimeout(timeout), {
       once: true,
@@ -115,27 +147,36 @@ export function InvoiceScreen({
     setPreview("");
     setZoom(false);
     try {
-      const value = /\.(txt|tsv)$/i.test(file.name)
-        ? await file.text()
-        : await (
-            await import("./invoiceOcr")
-          ).readInvoice(
-            file,
-            job.signal,
-            (n) => {
-              if (!job.signal.aborted) setBusy(n);
-            },
-            setPreview,
-          );
-      if (!job.signal.aborted) {
-        const added = importText(value);
-        if (
-          added?.some((row) => row.code) &&
-          !/\.(txt|tsv)$/i.test(file.name)
-        ) {
-          void fillNames(added);
-        }
+      if (/\.(txt|tsv)$/i.test(file.name)) {
+        const value = await file.text();
+        if (!job.signal.aborted) importText(value);
+        return;
       }
+      const { readInvoice } = await import("./invoiceOcr");
+      if (job.signal.aborted) return;
+      const lines = await readInvoice(file, job.signal, update, setPreview);
+      if (job.signal.aborted) return;
+      if (!lines.length) {
+        setInfo(
+          "품목 표를 확인하지 못했어요. 품명·수량 제목과 보험코드가 모두 보이도록 다시 찍거나 직접 입력해 주세요.",
+        );
+        return;
+      }
+      window.clearTimeout(timeout);
+      update(82);
+      const added = lines.map(({ code, lot, count }) =>
+        newLine({ code, name: "", lot, count }),
+      );
+      const resolved = await lookup(added, job, update);
+      if (job.signal.aborted) return;
+      setSources((old) => {
+        const next = new Map(old);
+        added.forEach((row, i) => next.set(row.id, lines[i]));
+        return next;
+      });
+      setRows((old) => [...old, ...resolved]);
+      update(100);
+      await new Promise((resolve) => window.setTimeout(resolve, 300));
     } catch {
       if (!job.signal.aborted)
         setInfo(
@@ -146,33 +187,57 @@ export function InvoiceScreen({
       if (!job.signal.aborted) setBusy(null);
     }
   }
-  async function fillNames(targets = rows) {
+  async function lookup(
+    targets: InvoiceLine[],
+    job: AbortController,
+    update?: (value: number) => void,
+  ) {
+    // Retain recognized rows even if the master service stops responding.
+    const requests = new AbortController();
+    const cancel = () => requests.abort();
+    const deadline = window.setTimeout(cancel, 20000);
+    job.signal.addEventListener("abort", cancel, { once: true });
+    const names = await invoiceNames(
+      targets.map((r) => r.code || ""),
+      lookupCode,
+      requests.signal,
+      (f) => update?.(82 + Math.round(f * 17)),
+    );
+    window.clearTimeout(deadline);
+    job.signal.removeEventListener("abort", cancel);
+    if (job.signal.aborted) return targets;
+    setChoices((old) => new Map([...old, ...names]));
+    const matches = targets.filter(
+      (r) => r.code && names.get(r.code)?.length === 1,
+    );
+    const missing = targets.length - matches.length;
+    setInfo(
+      (missing
+        ? `약품명 ${missing}행을 확인해 주세요. 코드를 수정해 다시 조회하거나 직접 입력할 수 있어요.`
+        : "약품명을 코드로 확인했어요.") +
+        " 원본과 품목 수·수량·제조번호(0과 O, 5와 S)를 대조해 주세요.",
+    );
+    return targets.map((row) => {
+      const options = names.get(row.code || "");
+      return options?.length === 1 ? { ...row, name: options[0] } : row;
+    });
+  }
+  async function fillNames() {
+    controller.current?.abort();
     const job = new AbortController();
     controller.current = job;
     setChecking(true);
-    const timeout = window.setTimeout(() => job.abort(), 30000);
-    let found = 0;
     try {
-      for (const row of targets) {
-        if (!row.code || queue.some((item) => item.invoiceId === row.id))
-          continue;
-        const list = (await search(row.code, job.signal)).filter(
-          (c) => c.insuranceCode === row.code || c.pc === row.code,
-        );
-        const names = [...new Set(list.map((c) => c.name))];
-        if (names.length === 1 && names[0]) {
-          patch(row.id, { name: names[0] });
-          found++;
-        }
-      }
-      setInfo(
-        `${targets.length}행 중 ${found}행의 약품명을 코드로 확인했어요. 사진과 대조해 약품명·수량·제조번호(0과 O)를 확인해 주세요.`,
+      const editable = rows.filter(
+        (r) => r.code && !queue.some((item) => item.invoiceId === r.id),
       );
-    } catch {
-      setInfo("약품명 조회가 중단됐어요. 이름을 직접 확인해 주세요.");
+      const resolved = await lookup(editable, job);
+      if (!job.signal.aborted)
+        setRows((old) =>
+          old.map((r) => resolved.find((a) => a.id === r.id) ?? r),
+        );
     } finally {
-      window.clearTimeout(timeout);
-      setChecking(false);
+      if (!job.signal.aborted) setChecking(false);
     }
   }
   function finish() {
@@ -240,8 +305,8 @@ export function InvoiceScreen({
               <>
                 <h2>품목 표를 촬영해 주세요</h2>
                 <p>
-                  보험코드와 제조번호가 모두 보이게 가로로 찍어 주세요. 사진은
-                  이 기기에서 읽고, 보험코드로 팜팜 약품명을 조회해요.
+                  품명·수량 제목부터 보험코드까지 표 전체가 보이게 찍어 주세요.
+                  사진은 이 기기에서 읽고, 보험코드로 팜팜 약품명을 조회해요.
                 </p>
                 <input
                   hidden
@@ -283,17 +348,30 @@ export function InvoiceScreen({
                   </button>
                 </div>
                 {active && (
-                  <div className="iv-row" role="status">
-                    {" "}
-                    {busy ? `명세서 읽는 중 ${busy}%` : "사진 준비 중…"}
-                    <button
-                      onClick={() => {
-                        controller.current?.abort();
-                        setBusy(null);
-                      }}
-                    >
-                      중단
-                    </button>
+                  <div className="iv-loading">
+                    <div className="iv-row">
+                      <span role="status">
+                        <LoaderCircle size={18} aria-hidden="true" />
+                        {stage}
+                      </span>
+                      <strong>{busy}%</strong>
+                      {busy < 100 && (
+                        <button
+                          onClick={() => {
+                            controller.current?.abort();
+                            setBusy(null);
+                            setInfo("명세서 읽기를 중단했어요.");
+                          }}
+                        >
+                          중단
+                        </button>
+                      )}
+                    </div>
+                    <progress
+                      aria-label="명세서 읽기 진행률"
+                      max={100}
+                      value={busy}
+                    />
                   </div>
                 )}
                 {preview && (
@@ -332,7 +410,12 @@ export function InvoiceScreen({
             {rows.length > 0 && (
               <>
                 <div className="iv-row">
-                  <strong>품목 {rows.length}개</strong>
+                  <strong>
+                    {totals.products}품목 · {rows.length}행 ·{" "}
+                    {totals.total === undefined
+                      ? "수량 확인 필요"
+                      : `합계 ${totals.total}개`}
+                  </strong>
                   {rows.some((r) => r.code) && (
                     <button
                       disabled={checking || active}
@@ -375,6 +458,31 @@ export function InvoiceScreen({
                     </button>
                   )}
                 </div>
+                {sources.has(row.id) && !row.code && !row.name && (
+                  <small>
+                    보험코드를 읽지 못했어요. 원본에서 확인해 주세요.
+                  </small>
+                )}
+                {sources.get(row.id)?.continuation && (
+                  <small>
+                    윗줄과 같은 약품으로 읽었어요. 제조번호를 확인해 주세요.
+                  </small>
+                )}
+                {row.code && choices.has(row.code) && !row.name && (
+                  <small>
+                    {choices.get(row.code)!.length > 1
+                      ? "약품명을 선택하거나 입력해 주세요."
+                      : "코드와 일치하는 약품명을 확인해 주세요."}
+                  </small>
+                )}
+                {row.code &&
+                  !row.found &&
+                  (choices.get(row.code)?.length ?? 0) > 1 &&
+                  choices.get(row.code)!.map((name) => (
+                    <button key={name} onClick={() => patch(row.id, { name })}>
+                      {name}
+                    </button>
+                  ))}
                 <input
                   aria-label={`${i + 1}번 약품명`}
                   readOnly={!!row.found}
@@ -382,6 +490,15 @@ export function InvoiceScreen({
                   value={row.name}
                   onChange={(e) => patch(row.id, { name: e.target.value })}
                 />
+                {sources.get(row.id)?.lotImage && (
+                  <div className="iv-lot-source">
+                    <small>제조번호 원본</small>
+                    <img
+                      alt={`${i + 1}번 제조번호 원본`}
+                      src={sources.get(row.id)?.lotImage}
+                    />
+                  </div>
+                )}
                 <div className="iv-fields">
                   <label>
                     제조번호
@@ -417,7 +534,13 @@ export function InvoiceScreen({
                     placeholder="선택"
                     value={row.code ?? ""}
                     onChange={(e) =>
-                      patch(row.id, { code: e.target.value.trim() })
+                      patch(row.id, {
+                        code: e.target.value.trim(),
+                        ...(row.code &&
+                        choices.get(row.code)?.includes(row.name)
+                          ? { name: "" }
+                          : {}),
+                      })
                     }
                   />
                 </label>

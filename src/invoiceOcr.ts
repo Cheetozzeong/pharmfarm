@@ -1,7 +1,7 @@
-import { createWorker, OEM, PSM } from "tesseract.js";
+import { createWorker, OEM } from "tesseract.js";
 import workerUrl from "tesseract.js/dist/worker.min.js?url";
 import coreUrl from "tesseract.js-core/tesseract-core-lstm.wasm.js?url";
-import { tableText } from "./invoiceTable";
+import { readTable } from "./invoiceTable";
 export async function readInvoice(
   file: File,
   signal: AbortSignal,
@@ -12,6 +12,7 @@ export async function readInvoice(
   let url = URL.createObjectURL(file);
   const canvas = document.createElement("canvas");
   try {
+    progress(2);
     image.src = url;
     try {
       await image.decode();
@@ -23,6 +24,7 @@ export async function readInvoice(
       url = URL.createObjectURL(
         await heicTo({ blob: file, type: "image/jpeg", quality: 0.96 }),
       );
+      progress(4);
       image.src = url;
       await image.decode();
     }
@@ -41,7 +43,8 @@ export async function readInvoice(
     URL.revokeObjectURL(url);
     image.removeAttribute("src");
   }
-  if (signal.aborted) return "";
+  if (signal.aborted) return [];
+  progress(6);
   const worker = await createWorker(["kor", "eng"], OEM.LSTM_ONLY, {
     langPath: "/ocr/v1",
     workerPath: new URL(workerUrl, location.href).pathname,
@@ -57,20 +60,10 @@ export async function readInvoice(
   try {
     if (signal.aborted) {
       stop();
-      return "";
+      return [];
     }
-    progress(10);
-    if (canvas.width > canvas.height) {
-      const table = await tableText(canvas, worker, progress);
-      if (table) return table;
-    }
-    await worker.setParameters({
-      tessedit_char_whitelist: "",
-      tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
-      preserve_interword_spaces: "1",
-    });
-    const { data } = await worker.recognize(canvas);
-    return data.text;
+    progress(12);
+    return await readTable(canvas, worker, progress);
   } finally {
     signal.removeEventListener("abort", stop);
     canvas.width = canvas.height = 0;

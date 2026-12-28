@@ -5533,6 +5533,23 @@ function MobileApp({
     [patchReceiptDrug, receiptQueue, setApiFallback],
   );
 
+  async function lookupInvoiceCode(keyword: string, signal: AbortSignal) {
+    const params = new URLSearchParams({ keyword, size: "50" });
+    const result = await apiFetch<unknown>(`/drug-masters?${params}`, { signal });
+    // A partial result cannot establish that the name is unambiguous.
+    const { items, pageInfo } = normalizeCmsPageResponse(result, 50);
+    if (pageInfo.totalPages > 1 || unwrapObjectPayload(result).last === false)
+      return [];
+    return items
+      .map(normalizeCmsMaster)
+      .filter((item) => item.active)
+      .map(({ insuranceCode, standardCode, name }) => ({
+        insuranceCode,
+        pc: standardCode,
+        name,
+      }));
+  }
+
   const searchInvoiceProducts = useCallback(
     async (keyword: string, signal: AbortSignal) => {
       const params = new URLSearchParams({ keyword, size: "30" });
@@ -6999,6 +7016,7 @@ function MobileApp({
             );
             setScreen("scan");
           }}
+          lookupCode={lookupInvoiceCode}
           search={searchInvoiceProducts}
           add={addInvoiceManually}
         />
