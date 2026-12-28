@@ -191,6 +191,90 @@ export function invoiceGuide(lines: InvoiceLine[], queue: ReceiptQueueItem[]) {
   };
 }
 
+const compactName = (v: string) =>
+  v.normalize("NFKC").replace(/\s/g, "").toLowerCase();
+const compactLot = (v: string) =>
+  v
+    .normalize("NFKC")
+    .replace(/[\s._/-]/g, "")
+    .toUpperCase();
+const normalizedCode = (code?: string) =>
+  code?.length === 14 ? code.replace(/^0/, "") : code;
+
+function oneEdit(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length < b.length) return oneEdit(b, a);
+  let i = 0;
+  while (i < b.length && a[i] === b[i]) i++;
+  return a.slice(i + 1) === b.slice(i + Number(a.length === b.length));
+}
+
+// These are review suggestions only. Do not write a guessed name or lot
+// into the QR data. In particular, two different numeric batches stay distinct.
+function similarLot(a: string, b: string) {
+  a = compactLot(a);
+  b = compactLot(b);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 4 || (/^\d+$/.test(a) && /^\d+$/.test(b)))
+    return false;
+  const fold = (s: string) =>
+    s
+      .replace(/[OQD]/g, "0")
+      .replace(/[IL]/g, "1")
+      .replace(/Z/g, "2")
+      .replace(/S/g, "5")
+      .replace(/G/g, "6")
+      .replace(/B/g, "8");
+  if (a.length !== b.length) {
+    return (
+      Math.min(a.length, b.length) >= 7 &&
+      oneEdit(a, b) &&
+      a.replace(/\D/g, "") === b.replace(/\D/g, "")
+    );
+  }
+  let changed = 0,
+    other = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === b[i]) continue;
+    changed++;
+    if (fold(a[i]) !== fold(b[i])) {
+      if (/\d/.test(a[i] + b[i])) return false;
+      other++;
+    }
+  }
+  return (
+    changed <= Math.floor(a.length / 3) + Number(a.length >= 8) &&
+    other <= Number(a.length >= 6)
+  );
+}
+
+function similarName(a: string, b: string) {
+  const clean = (s: string) =>
+    compactName(s)
+      .replace(/밀리그램/g, "mg")
+      .replace(/마이크로그램/g, "mcg")
+      .replace(/캅셀|캡셀/g, "캡슐")
+      .replace(/[()[\]·]/g, "");
+  a = clean(a);
+  b = clean(b);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  // Strength, units, release characteristics and dosage form must agree.
+  const details = (s: string) =>
+    s
+      .match(
+        /\d+(?:[.,/]\d+)*|[a-z]+|서방|장용|캡슐|정|시럽|연고|크림|주사|액|산제/g,
+      )
+      ?.join("|");
+  if (details(a) !== details(b)) return false;
+  const length = Math.min(
+    a.replace(/[^가-힣]/g, "").length,
+    b.replace(/[^가-힣]/g, "").length,
+  );
+  return length >= 4 && oneEdit(a, b);
+}
+
 export function matchInvoice(
   lines: InvoiceLine[],
   queue: ReceiptQueueItem[],
@@ -199,28 +283,46 @@ export function matchInvoice(
   const { target } = invoiceGuide(lines, queue);
   if (!target) return { error: "모든 품목을 확인했어요" };
   const lot = item.qr.lot.trim();
-  if (target.lot && !lot) return { error: "제조번호를 읽지 못했어요" };
-  if (target.lot && target.lot !== lot) return { error: "제조번호가 달라요" };
-  const code =
-    target.code?.length === 14 ? target.code.replace(/^0/, "") : target.code;
-  const name = (v: string) =>
-    v.normalize("NFKC").replace(/\s/g, "").toLowerCase();
-  const codeMatch = code === item.qr.pc || code === item.drug.insuranceCode;
-  if (code && !codeMatch) return { error: "지금 찾는 약품이 아니에요" };
-  if (!code && name(target.name) !== name(item.drug.name))
-    return { error: "약품명이 달라요. 명세서를 확인해 주세요" };
+  const code = normalizedCode(target.code);
+  const exactCode = (value: string) =>
+    value === item.qr.pc || value === item.drug.insuranceCode;
+  if (code && !exactCode(code)) return { error: "지금 찾는 약품이 아니에요" };
   if (!item.drug.drugMasterId) return { error: "제품 정보를 확인할 수 없어요" };
+  const nameDiff =
+    !code && compactName(target.name) !== compactName(item.drug.name);
+  const lotDiff = !!target.lot && target.lot !== lot;
+  if (target.lot && !lot) return { error: "제조번호를 읽지 못했어요" };
+  if (lotDiff && !similarLot(target.lot, lot))
+    return { error: "제조번호가 달라요" };
+  if (nameDiff && (!similarName(target.name, item.drug.name) || lotDiff))
+    return { error: "약품명이 달라요. 명세서를 확인해 주세요" };
+  if (nameDiff || lotDiff) {
+    // Do not let an approximate match consume another row's exact scan.
+    const belongsElsewhere = lines.some((row) => {
+      if (row.id === target.id) return false;
+      const otherCode = normalizedCode(row.code);
+      const sameProduct = otherCode
+        ? exactCode(otherCode)
+        : compactName(row.name) === compactName(item.drug.name);
+      return sameProduct && (row.lot === lot || (!row.lot && nameDiff));
+    });
+    if (belongsElsewhere)
+      return {
+        error: "다른 명세서 행과 일치해요. 지금 찾는 약품을 확인해 주세요",
+      };
+    return { confirm: target, review: lotDiff ? "lot" : "name" };
+  }
   if (!target.lot || item.drug.boxPackage) return { confirm: target };
   return { auto: target };
 }
 
+const normalizeHeading = (label: string) =>
+  label
+    .normalize("NFKC")
+    .replace(/[^가-힣a-z]/gi, "")
+    .toUpperCase();
 export function invoiceColumns(labels: string[]) {
-  const headings = labels.map((label) =>
-    label
-      .normalize("NFKC")
-      .replace(/[^가-힣a-z]/gi, "")
-      .toUpperCase(),
-  );
+  const headings = labels.map(normalizeHeading);
   const name = headings.findIndex((t) =>
     /^(?:품명|품목명|약품명|상품명|제품명|의약품명)/.test(t),
   );
@@ -301,4 +403,86 @@ export async function invoiceNames(
   }
   await Promise.all(Array.from({ length: Math.min(unique.length, 3) }, next));
   return results;
+}
+
+// If a heading was lost during resizing, require multiple independent
+// labels AND the relative widths of the surrounding printed cells.
+// The caller must also check the actual rows before allowing review.
+export function inferInvoiceColumns(labels: string[], widths: number[]) {
+  const headings = labels.map(normalizeHeading);
+  const name = /^(품명|품목명|약품명|상품명|제품명|의약품명)/;
+  const lot = /(?:제조|제소|조)번호$|^LOT/;
+  const forms = [
+    {
+      // Name, spec, total qty, unit price, amount, qty, expiry, lot, remarks
+      widths: [1, 0.39, 0.23, 0.34, 0.43, 0.19, 0.29, 0.52, 0.3],
+      titles: [
+        name,
+        /규격/,
+        /총수/,
+        /단가/,
+        /금액/,
+        quantityHeader,
+        /기한/,
+        lot,
+        /비고|코드/,
+      ],
+      name: 0,
+      code: 8,
+      qty: 5,
+      lot: 7,
+    },
+    {
+      // Insurance code, maker, name, spec, qty, unit price, amount, lot, expiry
+      widths: [0.28, 0.32, 1, 0.4, 0.21, 0.32, 0.35, 0.36, 0.33],
+      titles: [
+        /코드/,
+        /제조사/,
+        name,
+        /규격/,
+        quantityHeader,
+        /단가/,
+        /금액/,
+        lot,
+        /기한/,
+      ],
+      name: 2,
+      code: 0,
+      qty: 4,
+      lot: 7,
+    },
+  ];
+  for (const form of forms) {
+    for (
+      let start = 0;
+      start + form.widths.length <= headings.length;
+      start++
+    ) {
+      const base = widths[start + form.name];
+      if (
+        !base ||
+        !form.widths.every(
+          (v, i) => Math.abs(widths[start + i] / base / v - 1) < 0.32,
+        )
+      )
+        continue;
+      const hits = form.titles.map((pattern, i) =>
+        pattern.test(headings[start + i]),
+      );
+      if (hits.filter(Boolean).length < (hits[form.name] ? 2 : 3)) continue;
+      if (
+        !hits[form.qty] &&
+        !hits[form.lot] &&
+        !hits[form.code] &&
+        !hits[form.name]
+      )
+        continue;
+      return {
+        name: start + form.name,
+        code: start + form.code,
+        qty: start + form.qty,
+        lot: start + form.lot,
+      };
+    }
+  }
 }

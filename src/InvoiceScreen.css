@@ -378,3 +378,24 @@
   margin-bottom: 8px;
   color: #754711;
 }
+.iv-compare {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 12px;
+  background: #f5f7fa;
+  border-radius: 12px;
+}
+.iv-compare small:not(:first-child) {
+  margin-top: 12px;
+}
+.iv-compare span {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.iv-compare mark {
+  color: #754711;
+  background: #ffedc5;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

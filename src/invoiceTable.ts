@@ -71,6 +71,7 @@ type Row = {
   lot: string;
   qty: string;
   lotImage?: string;
+  codeImage?: string;
   continuation?: boolean;
 };
 const middle = (b: Band) => (b.top + b.bottom) / 2;
@@ -123,6 +124,12 @@ export async function readTable(
       top = Math.round(mid + offset - 27);
       bottom = top + 54;
       if (overlap) top = bottom - 31;
+      else if (trim) {
+        // Isolate the right-aligned digit when the first row touches a rule.
+        left = Math.max(left, end - 69);
+        top += 7;
+        bottom -= 6;
+      }
     } else {
       left += right ? 6 : 10;
       end += right ? -5 : 20;
@@ -289,12 +296,27 @@ export async function readTable(
   for (const [i, row] of rows.entries()) {
     row.qty = await read("qty", row.band);
     if (!row.qty) row.qty = await read("qty", row.band, true);
+    if (!row.qty) row.qty = await read("qty", row.band, false, 1);
     progress(52 + Math.round((14 * (i + 1)) / rows.length));
   }
+  if (
+    grid.inferred &&
+    rows.filter(
+      (r) => !r.continuation && r.code && /^[1-9]\d{0,3}$/.test(r.qty),
+    ).length < 2
+  )
+    return [];
   await worker.setParameters({
     tessedit_char_whitelist: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-./",
   });
   for (const [i, row] of rows.entries()) {
+    if (!row.continuation) {
+      const [left, right] = code.bounds(middle(row.band));
+      part.width = Math.round(right - left + 4);
+      part.height = row.band.bottom - row.band.top + 16;
+      target.putImageData(original, 2 - Math.round(left), 8 - row.band.top);
+      row.codeImage = part.toDataURL("image/jpeg", 0.95);
+    }
     if (lot) {
       const y = middle(row.band);
       const [l, r] = lot.bounds(y);
@@ -336,6 +358,7 @@ export async function readTable(
     .map((r) => ({
       code: r.code,
       lotImage: r.lotImage,
+      codeImage: r.codeImage,
       lot: r.lot,
       count: /^[1-9]\d{0,3}$/.test(r.qty) ? Number(r.qty) : 0,
       continuation: r.continuation,

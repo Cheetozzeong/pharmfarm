@@ -81,7 +81,10 @@ export function InvoiceScreen({
   const [checking, setChecking] = useState(false);
   const [choices, setChoices] = useState(new Map<string, string[]>());
   const [sources, setSources] = useState(
-    new Map<string, { lotImage?: string; continuation?: boolean }>(),
+    new Map<
+      string,
+      { lotImage?: string; codeImage?: string; continuation?: boolean }
+    >(),
   );
   const totals = invoiceTotals(rows);
   const stage =
@@ -544,6 +547,15 @@ export function InvoiceScreen({
                     }
                   />
                 </label>
+                {sources.get(row.id)?.codeImage && !row.name && (
+                  <div className="iv-lot-source">
+                    <small>코드 원본</small>
+                    <img
+                      alt={`${i + 1}번 코드 원본`}
+                      src={sources.get(row.id)?.codeImage}
+                    />
+                  </div>
+                )}
                 {!!row.found && row.count < row.found && (
                   <p role="alert">담은 수량보다 적게 입력할 수 없어요.</p>
                 )}
@@ -836,6 +848,15 @@ function ManualLine({
   );
 }
 
+function comparison(value: string, other: string) {
+  if (!value) return "없음";
+  if (!other || value === other) return value;
+  if (value.length !== other.length) return <mark>{value}</mark>;
+  return Array.from(value, (letter, i) =>
+    letter === other[i] ? letter : <mark key={i}>{letter}</mark>,
+  );
+}
+
 export function InvoiceChoice({
   queue,
   lines,
@@ -849,11 +870,12 @@ export function InvoiceChoice({
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const dialog = modal.current!;
+    const dialog = modal.current;
+    if (!dialog) return;
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  const { confirm } = matchInvoice(lines, queue, item);
+  const { confirm, review } = matchInvoice(lines, queue, item);
   if (!confirm) return null;
   return (
     <dialog
@@ -862,15 +884,43 @@ export function InvoiceChoice({
       className="invoice iv-dialog"
       onCancel={() => choose()}
     >
-      <h2>{confirm.lot ? "포장 단위 확인" : "제조번호 없이 직접 확인"}</h2>
-      <p>
-        명세서 · {confirm.name} {confirm.code}
-      </p>
-      <h3>촬영한 약품 · {item.drug.name}</h3>
-      <p>
-        {item.drug.insuranceCode} · {item.drug.productTotalQuantity}개입
-      </p>
-      <p>약품명과 함량, 포장 단위가 모두 맞는지 확인해 주세요.</p>
+      <h2>
+        {review === "lot"
+          ? "제조번호가 비슷해요"
+          : review === "name"
+            ? "약품명이 비슷해요"
+            : confirm.lot
+              ? "포장 단위 확인"
+              : "제조번호 없이 직접 확인"}
+      </h2>
+      {review ? (
+        <>
+          <p>실물의 약품명과 함량, 제조번호를 확인해 주세요.</p>
+          <div className="iv-compare">
+            <small>명세서</small>
+            <strong>{comparison(confirm.name, item.drug.name)}</strong>
+            <span>제조번호 {comparison(confirm.lot, item.qr.lot)}</span>
+            <small>촬영한 QR</small>
+            <strong>{comparison(item.drug.name, confirm.name)}</strong>
+            <span>제조번호 {comparison(item.qr.lot, confirm.lot)}</span>
+          </div>
+          <p>
+            확인하면 QR에 기록된 정보로 담아요.
+            {item.drug.boxPackage ? " 포장 단위도 확인해 주세요." : ""}
+          </p>
+        </>
+      ) : (
+        <>
+          <p>
+            명세서 · {confirm.name} {confirm.code}
+          </p>
+          <h3>촬영한 약품 · {item.drug.name}</h3>
+          <p>
+            {item.drug.insuranceCode} · {item.drug.productTotalQuantity}개입
+          </p>
+          <p>약품명과 함량, 포장 단위가 모두 맞는지 확인해 주세요.</p>
+        </>
+      )}
       <button className="iv-main" onClick={() => choose(confirm)}>
         확인하고 1개 담기
       </button>

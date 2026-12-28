@@ -1,4 +1,4 @@
-import { invoiceColumns } from "./invoice";
+import { inferInvoiceColumns, invoiceColumns } from "./invoice";
 import { PSM, type Worker } from "tesseract.js";
 
 type Rule = { pos: number; slope: number; score: number };
@@ -192,7 +192,14 @@ export async function findGrid(
       const label = (await worker.recognize(cell)).data.text.replace(/\s/g, "");
       cols.push({ a, b, label, y });
     }
-    const indices = invoiceColumns(cols.map((c) => c.label));
+    const labels = cols.map((c) => c.label);
+    const exact = invoiceColumns(labels);
+    const indices =
+      exact ??
+      inferInvoiceColumns(
+        labels,
+        cols.map((c) => c.b.pos - c.a.pos),
+      );
     if (!indices) return;
     function column(i: number) {
       const { a, b, y } = cols[i];
@@ -209,6 +216,7 @@ export async function findGrid(
       lot: indices.lot < 0 ? undefined : column(indices.lot),
       cellHeight,
       right: indices.code > indices.name,
+      inferred: !exact,
     };
   }
 }

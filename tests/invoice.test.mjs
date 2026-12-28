@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   invoiceGuide,
+  inferInvoiceColumns,
   invoiceColumns,
   invoiceNames,
   invoiceTotals,
@@ -75,7 +76,10 @@ test("only the current alphabetical item can receive a scan, even if a later lot
   assert.equal(rows[0].id, "c");
   assert.ok(matchInvoice(rows, [], scan(b)).error);
   assert.ok(matchInvoice(rows, [], scan({ ...b, lot: a.lot })).error);
-  assert.ok(matchInvoice(rows, [], scan({ ...a, lot: "O007" })).error);
+  assert.equal(
+    matchInvoice(rows, [], scan({ ...a, lot: "O007" })).review,
+    "lot",
+  );
   assert.equal(matchInvoice(rows, [], scan(a)).auto.id, "a");
   assert.equal(invoiceGuide(rows, [scan(a)]).target.id, "a");
   assert.equal(invoiceGuide(rows, [scan(a), scan(a)]).target.id, "b");
@@ -232,4 +236,109 @@ test("cancelling a photo stops outstanding name results", async () => {
     () => assert.fail("progress after cancel"),
   );
   assert.equal(result.size, 0);
+});
+
+test("a damaged quantity heading requires matching neighboring labels and widths", () => {
+  const labels = [
+    "공급",
+    "품 명",
+    "규격",
+    "총수랑",
+    "단가",
+    "금액",
+    "",
+    "유효기한",
+    "제조번호",
+    "비고",
+  ];
+  const widths = [200, 650, 252, 150, 216, 282, 122, 191, 341, 199];
+  assert.deepEqual(inferInvoiceColumns(labels, widths), {
+    name: 1,
+    code: 9,
+    qty: 6,
+    lot: 8,
+  });
+  assert.equal(
+    inferInvoiceColumns(
+      labels,
+      widths.map(() => 100),
+    ),
+    undefined,
+  );
+  assert.equal(
+    inferInvoiceColumns(
+      labels.map(() => ""),
+      widths,
+    ),
+    undefined,
+  );
+  const left = [
+    "보험코드",
+    "제조사",
+    "상품명",
+    "규격",
+    "수랑",
+    "단가",
+    "금액",
+    "제조번호",
+    "유효기한",
+  ];
+  assert.deepEqual(
+    inferInvoiceColumns(left, [204, 236, 735, 293, 156, 233, 259, 266, 244]),
+    { name: 2, qty: 4, lot: 7, code: 0 },
+  );
+});
+test("similar lots require confirmation and preserve the scanned lot", () => {
+  for (const [ocr, qr] of [
+    ["LEO24FMO", "LE024FM0"],
+    ["255V20018", "25SV2001B"],
+    ["AB-010", "AB010"],
+    ["L0O7", "L007"],
+  ]) {
+    const item = scan({ ...a, lot: qr });
+    const result = matchInvoice([{ ...a, lot: ocr }], [], item);
+    assert.equal(result.review, "lot");
+    assert.equal(result.confirm.id, a.id);
+    assert.equal(result.auto, undefined);
+    assert.equal(item.qr.lot, qr);
+  }
+  for (const [ocr, qr] of [
+    ["26016", "26019"],
+    ["ABC123", "ABC124"],
+    ["LOT100", "XYZ100"],
+    ["LOT100", ""],
+  ]) {
+    assert.ok(
+      matchInvoice([{ ...a, lot: ocr }], [], scan({ ...a, lot: qr })).error,
+    );
+  }
+  const near = scan({ ...a, lot: "O007" });
+  assert.ok(
+    matchInvoice([a, { ...a, id: "later", lot: "O007" }], [], near).error,
+  );
+  near.drug.insuranceCode = "112345678";
+  assert.ok(matchInvoice([a], [], near).error);
+});
+test("name suggestions tolerate spelling only, and cannot combine two uncertain matches", () => {
+  const row = { ...b, name: "테스트론정10mg" };
+  for (const name of ["테스드론정10mg", "테스트론정10밀리그램"]) {
+    const result = matchInvoice([row], [], scan({ ...row, name }));
+    assert.equal(result.review, "name");
+    assert.equal(result.auto, undefined);
+  }
+  for (const name of [
+    "테스트론정20mg",
+    "테스트론캡슐10mg",
+    "테스트론서방정10mg",
+    "완전히다른정10mg",
+  ]) {
+    assert.ok(matchInvoice([row], [], scan({ ...row, name })).error);
+  }
+  assert.ok(
+    matchInvoice(
+      [row],
+      [],
+      scan({ ...row, name: "테스드론정10mg", lot: "L0T123" }),
+    ).error,
+  );
 });
