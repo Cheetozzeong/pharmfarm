@@ -6,7 +6,8 @@ export type InvoiceLine = {
   lot: string;
   count: number;
   code?: string;
-  deferred?: boolean;
+  // Older drafts used true for all remaining units on the line.
+  deferred?: number | boolean;
 };
 
 type ReadLine = Omit<InvoiceLine, "id">;
@@ -153,11 +154,51 @@ export function invoiceProgress(
   lines: InvoiceLine[],
   queue: ReceiptQueueItem[],
 ) {
-  const counts = new Map<string, number>();
-  for (const { invoiceId } of queue) {
-    if (invoiceId) counts.set(invoiceId, (counts.get(invoiceId) || 0) + 1);
+  const counts = new Map<string, { found: number; manual: number }>();
+  for (const { invoiceId, invoiceManual } of queue) {
+    if (!invoiceId) continue;
+    const count = counts.get(invoiceId) ?? { found: 0, manual: 0 };
+    count.found++;
+    if (invoiceManual) count.manual++;
+    counts.set(invoiceId, count);
   }
-  return lines.map((line) => ({ ...line, found: counts.get(line.id) || 0 }));
+  return lines.map((line) => {
+    const { found, manual } = counts.get(line.id) ?? { found: 0, manual: 0 };
+    const reserved =
+      line.deferred === true
+        ? line.count
+        : typeof line.deferred === "number" && Number.isInteger(line.deferred)
+          ? line.deferred
+          : 0;
+    const pending = Math.max(
+      0,
+      Math.min(line.count - found, reserved - manual),
+    );
+    return {
+      ...line,
+      found,
+      pending,
+      available: Math.max(0, line.count - found - pending),
+    };
+  });
+}
+
+export function changeInvoiceDeferral(
+  lines: InvoiceLine[],
+  queue: ReceiptQueueItem[],
+  id: string,
+  delta: 1 | -1,
+) {
+  if (queue.some((item) => item.invoiceManual)) return lines;
+  const current = invoiceProgress(lines, queue).find((r) => r.id === id);
+  if (!current || (delta === 1 ? !current.available : !current.pending))
+    return lines;
+  return lines.map((line) => {
+    if (line.id !== id) return line;
+    const { deferred, ...rest } = line;
+    const count = current.pending + delta;
+    return count ? { ...rest, deferred: count } : rest;
+  });
 }
 
 export function remainingInvoice(
@@ -165,35 +206,51 @@ export function remainingInvoice(
   committed: ReceiptQueueItem[],
 ) {
   return invoiceProgress(lines, committed)
-    .map(({ found, ...line }) => ({ ...line, count: line.count - found }))
+    .map(({ found, pending, available, deferred, ...line }) => ({
+      ...line,
+      count: line.count - found,
+      ...(pending ? { deferred: pending } : {}),
+    }))
     .filter((line) => line.count > 0);
 }
 
+// A code identifies the product even when the printed names differ. Without
+// codes, group only identical names (including strength and dosage form).
+const productKey = (row: InvoiceLine) =>
+  row.code
+    ? "code:" + normalizedCode(row.code)
+    : row.name.trim()
+      ? "name:" + compactName(row.name)
+      : "row:" + row.id;
+
 export function invoiceBatch<T extends InvoiceLine>(rows: T[], index: number) {
-  const target = rows[index];
-  if (!target) return [];
-  const sameProduct = (row: InvoiceLine) =>
-    !!target.code &&
-    normalizedCode(row.code) === normalizedCode(target.code) &&
-    compactName(row.name) === compactName(target.name) &&
-    !!target.lot &&
-    !!row.lot;
-  let first = index,
-    last = index;
-  while (first > 0 && sameProduct(rows[first - 1])) first--;
-  while (last + 1 < rows.length && sameProduct(rows[last + 1])) last++;
-  return rows.slice(first, last + 1);
+  if (!rows[index]) return [];
+  const key = productKey(rows[index]);
+  return rows.filter((r) => productKey(r) === key);
 }
 
-// Keep source order, including on draft restore. Only consecutive rows
-// with the same product identity may be scanned in either lot order.
 export function invoiceGuide(lines: InvoiceLine[], queue: ReceiptQueueItem[]) {
   const rows = invoiceProgress(lines, queue);
-  const missing = rows.filter((r) => r.found < r.count);
-  const target = missing.find((r) => !r.deferred);
-  const group = target ? invoiceBatch(rows, rows.indexOf(target)) : [];
-  const openLots = group.filter((r) => !r.deferred && r.found < r.count);
-  const deferred = missing.filter((r) => r.deferred);
+  // Keep the printed order for review, guiding products by first appearance.
+  const openProducts = new Set(rows.filter((r) => r.available).map(productKey));
+  const first = rows.findIndex((r) => openProducts.has(productKey(r)));
+  const group = invoiceBatch(rows, first);
+  const openLots = group.filter((r) => r.available > 0);
+  const target = openLots[0];
+  const lotOptions = new Map<
+    string,
+    { id: string; lot: string; remaining: number }
+  >();
+  for (const row of openLots) {
+    const existing = lotOptions.get(row.lot);
+    if (existing) existing.remaining += row.available;
+    else
+      lotOptions.set(row.lot, {
+        id: row.id,
+        lot: row.lot,
+        remaining: row.available,
+      });
+  }
   const manual =
     !target &&
     rows.length > 0 &&
@@ -204,13 +261,15 @@ export function invoiceGuide(lines: InvoiceLine[], queue: ReceiptQueueItem[]) {
     target,
     group,
     openLots,
+    lotOptions: [...lotOptions.values()],
     groupCount: group.reduce((n, r) => n + r.count, 0),
     groupFound: group.reduce((n, r) => n + r.found, 0),
+    groupDeferred: group.reduce((n, r) => n + r.pending, 0),
     manual,
-    nextManual: manual ? deferred[0] : undefined,
+    nextManual: manual ? rows.find((r) => r.pending > 0) : undefined,
     total: rows.reduce((n, row) => n + row.count, 0),
     found: rows.reduce((n, row) => n + row.found, 0),
-    deferred: deferred.reduce((n, row) => n + row.count - row.found, 0),
+    deferred: rows.reduce((n, row) => n + row.pending, 0),
   };
 }
 
@@ -309,18 +368,19 @@ export function matchInvoice(
   const { target: first, group, openLots } = invoiceGuide(lines, queue);
   if (!first) return { error: "모든 품목을 확인했어요" };
   const lot = item.qr.lot.trim();
-  const exact = openLots.find((r) => r.lot === lot);
+  const exact = lot ? openLots.find((r) => r.lot === lot) : undefined;
   if (!exact && lot && group.some((r) => r.lot === lot))
     return {
       error: "이 제조번호는 이미 수량을 채웠거나 임의 처리로 표시했어요",
     };
   const similar =
     !exact && lot ? openLots.filter((r) => similarLot(r.lot, lot)) : [];
-  if (similar.length > 1)
+  if (new Set(similar.map((row) => row.lot)).size > 1)
     return {
       error: "비슷한 제조번호가 여러 개예요. 명세서의 제조번호를 확인해 주세요",
     };
-  const target = exact ?? similar[0] ?? first;
+  const target =
+    exact ?? similar[0] ?? openLots.find((row) => !row.lot) ?? first;
   const code = normalizedCode(target.code);
   const exactCode = (value: string) =>
     value === item.qr.pc || value === item.drug.insuranceCode;

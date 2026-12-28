@@ -328,7 +328,75 @@
   padding-inline: 4px;
   font-size: var(--font-sm);
 }
-.invoice .iv-item:not(:disabled) small:last-child {
+.iv-line {
+  border-bottom: 1px solid var(--line);
+}
+.iv-line-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.invoice .iv-line .iv-item {
+  border: 0;
+  min-width: 0;
+  flex: 1;
+}
+.iv-line-main .iv-edit-row {
+  flex: none;
+  gap: 4px;
+  padding: 8px;
+  background: var(--panel);
+  border-radius: 10px;
+}
+.iv-line-main .iv-edit-row:active {
+  background: var(--blue-soft);
+}
+.iv-inline .iv-pair {
+  margin-top: 16px;
+}
+.iv-inline input:focus:not([aria-invalid="true"]) {
+  outline: 2px solid var(--blue);
+}
+.iv-inline input[readonly] {
+  background: var(--panel);
+}
+.iv-inline {
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 360px) {
+  .iv-line-main .iv-edit-row svg {
+    display: none;
+  }
+}
+.iv-reservation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: #5c471d;
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+.iv-reservation button,
+.invoice .iv-clear-all {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--blue-soft);
+  border: 1px solid var(--blue-line);
+}
+.iv-reservation button {
+  margin-left: auto;
+}
+.iv-reservation button:active,
+.iv-clear-all:active {
+  background: var(--blue-line);
+}
+.iv-reservation button svg {
+  flex: none;
+}
+.invoice .iv-item[aria-current="step"] small:last-child,
+.invoice button.iv-item:not(:disabled) small:last-child {
   color: #1651a8;
 }
 @media (max-height: 740px) {

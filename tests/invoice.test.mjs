@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  changeInvoiceDeferral,
   invoiceGuide,
   invoiceMatchDetail,
   inferInvoiceColumns,
@@ -380,8 +381,9 @@ test("similar lots require confirmation and preserve the scanned lot", () => {
     );
   }
   const near = scan({ ...a, lot: "O007" });
-  assert.ok(
-    matchInvoice([a, b, { ...a, id: "later", lot: "O007" }], [], near).error,
+  assert.equal(
+    matchInvoice([a, b, { ...a, id: "later", lot: "O007" }], [], near).auto.id,
+    "later",
   );
   near.drug.insuranceCode = "112345678";
   assert.ok(matchInvoice([a], [], near).error);
@@ -429,7 +431,10 @@ test("adjacent split batches accept either lot, honoring per-lot counts", () => 
     matchInvoice([first, { ...second, deferred: true }], [], scan(second))
       .error,
   );
-  assert.ok(matchInvoice([first, b, second], [], scan(second)).error);
+  assert.equal(
+    matchInvoice([first, b, second], [], scan(second)).auto.id,
+    second.id,
+  );
 });
 
 test("명세서 시작 전 각 입력란의 오류와 이미 담은 수량을 구분한다", () => {
@@ -535,4 +540,89 @@ test("0과 O만 다른 제조번호는 확인 전까지 담지 않고 정확히 
     assert.equal(matchInvoice([row, exact], [], item).auto.id, exact.id);
     assert.ok(matchInvoice([row], [], scan({ ...b, lot: qr })).error);
   }
+});
+
+test("같은 상품이 다른 줄에 있어도 어느 제조번호든 먼저 담고 첫 상품을 마친 뒤 다음 상품을 안내한다", () => {
+  const first = { ...a, count: 1 },
+    last = { ...first, id: "last", lot: "ZA002", name: "가정 10mg (병)" };
+  const lines = [first, b, last];
+  assert.deepEqual(
+    invoiceGuide(lines, []).rows.map((r) => r.id),
+    ["a", "b", "last"],
+  );
+  for (const [x, y] of [
+    [first, last],
+    [last, first],
+  ]) {
+    assert.equal(matchInvoice(lines, [], scan(x)).auto.id, x.id);
+    const queue = [scan(x)];
+    assert.equal(invoiceGuide(lines, queue).target.id, y.id);
+    assert.equal(matchInvoice(lines, queue, scan(y)).auto.id, y.id);
+    assert.ok(matchInvoice(lines, queue, scan(x)).error);
+    assert.ok(matchInvoice(lines, queue, scan(b)).error);
+    assert.equal(invoiceGuide(lines, [...queue, scan(y)]).target.id, b.id);
+  }
+  const nameOnly = [
+    { ...first, code: undefined },
+    b,
+    { ...last, code: undefined, name: "가정 10mg" },
+  ];
+  assert.equal(matchInvoice(nameOnly, [], scan(nameOnly[2])).auto.id, last.id);
+  assert.ok(
+    matchInvoice(nameOnly, [], scan({ ...nameOnly[2], name: "가정20mg" }))
+      .error,
+  );
+});
+test("같은 제조번호가 여러 줄이면 남은 수량을 합치고 빈 제조번호보다 정확한 일치를 우선한다", () => {
+  const last = { ...a, id: "last", count: 1 };
+  const lines = [{ ...last, id: "blank", lot: "" }, last, a];
+  assert.deepEqual(
+    invoiceGuide(lines, []).lotOptions.map((r) => r.remaining),
+    [1, 3],
+  );
+  assert.equal(matchInvoice(lines, [], scan(a)).auto.id, "last");
+  assert.equal(matchInvoice(lines, [scan(last)], scan(a)).auto.id, "a");
+  assert.equal(
+    matchInvoice(lines, [], scan({ ...a, lot: "O007" })).confirm.id,
+    "last",
+  );
+  assert.ok(matchInvoice(lines, [scan(last), scan(a), scan(a)], scan(a)).error);
+});
+test("임의 처리 예정은 1개씩 표시·해제하고 남은 수량만 QR로 담는다", () => {
+  const line = { ...a, count: 4 },
+    queue = [scan(a)];
+  let lines = [line, b];
+  lines = changeInvoiceDeferral(lines, queue, a.id, 1);
+  assert.equal(invoiceGuide(lines, queue).target.available, 2);
+  lines = changeInvoiceDeferral(lines, queue, a.id, 1);
+  assert.equal(invoiceGuide(lines, queue).deferred, 2);
+  assert.equal(matchInvoice(lines, queue, scan(a)).auto.id, a.id);
+  const qr = [...queue, scan(a)];
+  assert.equal(invoiceGuide(lines, qr).target.id, b.id);
+  assert.ok(matchInvoice(lines, qr, scan(a)).error);
+  assert.equal(changeInvoiceDeferral(lines, qr, a.id, 1), lines);
+  lines = changeInvoiceDeferral(lines, qr, a.id, -1);
+  assert.equal(invoiceGuide(lines, qr).deferred, 1);
+  assert.equal(invoiceGuide(lines, qr).target.available, 1);
+  const finished = [...qr, scan(a), scan(b)];
+  const remaining = remainingInvoice(lines, finished);
+  assert.deepEqual(remaining, [{ ...a, count: 1, deferred: 1 }]);
+  assert.equal(invoiceGuide(remaining, []).nextManual.id, a.id);
+  assert.equal(invoiceGuide(remaining, [scan(a, true)]).deferred, 0);
+  assert.deepEqual(remainingInvoice(remaining, [scan(a, true)]), []);
+});
+test("기존 임시 저장의 전체 임의 표시도 1개씩 되돌리고 부분 입고 후 예약을 유지한다", () => {
+  const line = { ...a, count: 5, deferred: true };
+  const qr = [scan(a)];
+  const lines = changeInvoiceDeferral([line], qr, a.id, -1);
+  assert.equal(lines[0].deferred, 3);
+  assert.equal(invoiceGuide(lines, qr).target.available, 1);
+  const rest = remainingInvoice(lines, [...qr, scan(a)]);
+  assert.equal(invoiceGuide(rest, []).deferred, 3);
+  assert.equal(invoiceGuide(rest, [scan(a, true)]).deferred, 2);
+  assert.equal(
+    invoiceGuide(remainingInvoice(rest, [scan(a, true)]), []).deferred,
+    2,
+  );
+  assert.equal(changeInvoiceDeferral(rest, [scan(a, true)], a.id, -1), rest);
 });

@@ -9,9 +9,12 @@ import {
   FileUp,
   LoaderCircle,
   Plus,
+  Pencil,
   Trash2,
+  Undo2,
 } from "lucide-react";
 import {
+  changeInvoiceDeferral,
   invoiceGuide,
   invoiceBatch,
   invoiceTotals,
@@ -38,8 +41,13 @@ function newLine(input: Omit<InvoiceLine, "id">): InvoiceLine {
   return { ...input, id: crypto.randomUUID() };
 }
 
+function quantityValue(text: string) {
+  return /^\d{1,4}$/.test(text) ? Number(text) : 0;
+}
+
 export function InvoiceScreen({
   initial,
+  onUpdate,
   queue,
   wholesaler,
   onClose,
@@ -51,6 +59,7 @@ export function InvoiceScreen({
   add,
 }: {
   initial: InvoiceLine[];
+  onUpdate: (lines: InvoiceLine[]) => void;
   queue: ReceiptQueueItem[];
   wholesaler: string;
   onSaveDraft: () => void;
@@ -65,6 +74,8 @@ export function InvoiceScreen({
   const manualStage = invoiceGuide(initial, queue).manual;
   const [editing, setEditing] = useState(!initial.length);
   const [selected, setSelected] = useState<Row>();
+  const [inlineRow, setInlineRow] = useState<InvoiceLine>();
+  const inlineId = inlineRow?.id;
   const [showErrors, setShowErrors] = useState(false);
   const [preview, setPreview] = useState("");
   const [zoom, setZoom] = useState(false);
@@ -77,8 +88,13 @@ export function InvoiceScreen({
   const album = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const guide = invoiceGuide(rows, queue);
-  const progress = editing ? invoiceProgress(rows, queue) : guide.rows;
+  const progress = guide.rows;
+  const draftRows = inlineRow
+    ? rows.map((row) => (row.id === inlineId ? inlineRow : row))
+    : rows;
+  const fields = inlineRow ? invoiceProgress(draftRows, queue) : progress;
   const missing = progress.filter((row) => row.found < row.count);
+  const canUndo = !queue.some((item) => item.invoiceManual);
   const remaining = missing.reduce((n, r) => n + r.count - r.found, 0);
   const active = busy !== null;
   const [checking, setChecking] = useState(false);
@@ -115,7 +131,7 @@ export function InvoiceScreen({
   useEffect(() => {
     const viewport = window.visualViewport;
     const scroller = body.current;
-    if (!editing || !viewport || !scroller) return;
+    if ((!editing && !inlineId) || !viewport || !scroller) return;
     // Safari can leave the bottom of the layout behind the software keyboard.
     const fitKeyboard = () => {
       const overlap =
@@ -124,7 +140,9 @@ export function InvoiceScreen({
           : 0;
       scroller.style.marginBottom = `${overlap}px`;
       scroller
-        .querySelector('input[aria-invalid="true"]:focus')
+        .querySelector(
+          inlineId ? "input:focus" : 'input[aria-invalid="true"]:focus',
+        )
         ?.scrollIntoView({ block: "center" });
     };
     fitKeyboard();
@@ -133,12 +151,32 @@ export function InvoiceScreen({
       viewport.removeEventListener("resize", fitKeyboard);
       scroller.style.marginBottom = "";
     };
-  }, [editing]);
+  }, [editing, inlineId]);
 
-  const patch = (id: string, values: Partial<InvoiceLine>) =>
+  function patch(id: string, values: Partial<InvoiceLine>) {
+    if (inlineRow) {
+      setInlineRow((old) => old && { ...old, ...values });
+      return;
+    }
     setRows((old) =>
       old.map((row) => (row.id === id ? { ...row, ...values } : row)),
     );
+  }
+  function startRowEdit(id: string) {
+    flushSync(() => {
+      setShowErrors(false);
+      setInlineRow(rows.find((row) => row.id === id));
+    });
+    const field = document.getElementById(
+      "iv-lot-" + id,
+    ) as HTMLInputElement | null;
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: "center" });
+  }
+  function closeRowEdit() {
+    setInlineRow(undefined);
+    setShowErrors(false);
+  }
   function importText(value: string) {
     const parsed = parseInvoice(value);
     if (!parsed.length) {
@@ -275,11 +313,13 @@ export function InvoiceScreen({
       if (!job.signal.aborted) setChecking(false);
     }
   }
-  const errors = progress.map((row) => invoiceErrors(row, row.found));
+  const errors = fields.map((row) =>
+    invoiceErrors({ ...row, code: row.code?.trim() }, row.found),
+  );
   const visibleErrors = errors.map((error, i) =>
     showErrors
       ? error
-      : progress[i].count < progress[i].found
+      : fields[i].count < fields[i].found
         ? { count: error.count }
         : {},
   );
@@ -297,13 +337,195 @@ export function InvoiceScreen({
       field?.scrollIntoView({ block: "center" });
       return;
     }
-    onSave(
-      rows.map((row) => ({
-        ...row,
-        name: row.name.trim(),
-        lot: row.lot.trim(),
-        code: row.code?.trim(),
-      })),
+    const updated = draftRows.map((row, i) =>
+      inlineId && row.id !== inlineId
+        ? row
+        : {
+            ...row,
+            deferred: manualStage ? row.count : fields[i].pending || undefined,
+            name: row.name.trim(),
+            lot: row.lot.trim(),
+            code: row.code?.trim(),
+          },
+    );
+    if (inlineRow) {
+      setRows(updated);
+      onUpdate(updated);
+      closeRowEdit();
+    } else onSave(updated);
+  }
+  function rowEditor(row: Row, i: number) {
+    return (
+      <fieldset
+        key={row.id}
+        id={"iv-" + row.id}
+        disabled={checking || active}
+        className={inlineRow ? "iv-edit iv-inline" : "iv-edit"}
+        onKeyDown={
+          inlineRow
+            ? (e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Escape") closeRowEdit();
+                if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+                  e.preventDefault();
+                  finish();
+                }
+              }
+            : undefined
+        }
+      >
+        <div className="iv-row">
+          <b>
+            {i + 1}번 {row.found > 0 ? ` · ${row.found}개 담김` : ""}
+          </b>
+          {!inlineRow && !manualStage && !row.found && (
+            <button
+              aria-label={`${i + 1}번 삭제`}
+              onClick={() =>
+                setRows((list) => list.filter((r) => r.id !== row.id))
+              }
+            >
+              <Trash2 size={17} />
+            </button>
+          )}
+        </div>
+        {!showErrors && sources.has(row.id) && !row.code && !row.name && (
+          <small>보험코드를 읽지 못했어요. 원본에서 확인해 주세요.</small>
+        )}
+        {!inlineRow && <BatchSummary rows={progress} index={i} />}
+        {!showErrors && row.code && choices.has(row.code) && !row.name && (
+          <small>
+            {choices.get(row.code)!.length > 1
+              ? "약품명을 선택하거나 입력해 주세요."
+              : "코드와 일치하는 약품명을 확인해 주세요."}
+          </small>
+        )}
+        {row.code &&
+          !row.found &&
+          (choices.get(row.code)?.length ?? 0) > 1 &&
+          choices.get(row.code)!.map((name) => (
+            <button key={name} onClick={() => patch(row.id, { name })}>
+              {name}
+            </button>
+          ))}
+        <input
+          aria-label={`${i + 1}번 약품명`}
+          aria-invalid={!!visibleErrors[i].name}
+          aria-describedby={
+            visibleErrors[i].name ? `iv-${row.id}-name-error` : undefined
+          }
+          readOnly={!!row.found}
+          placeholder="약품명과 함량"
+          value={row.name}
+          onChange={(e) => patch(row.id, { name: e.target.value })}
+        />
+        {visibleErrors[i].name && (
+          <p className="iv-error" id={`iv-${row.id}-name-error`}>
+            {i + 1}번 · {visibleErrors[i].name}
+          </p>
+        )}
+        {sources.get(row.id)?.lotImage && (
+          <div className="iv-lot-source">
+            <small>제조번호 원본</small>
+            <img
+              alt={`${i + 1}번 제조번호 원본`}
+              src={sources.get(row.id)?.lotImage}
+            />
+          </div>
+        )}
+        {inlineRow && row.found > 0 && (
+          <small>이미 담은 QR 정보는 유지돼요. 남은 수량에만 적용합니다.</small>
+        )}
+        <div className="iv-fields">
+          <label>
+            제조번호
+            <input
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              readOnly={!!row.found && (manualStage || row.found === row.count)}
+              enterKeyHint={inlineRow ? "done" : "next"}
+              autoCapitalize="off"
+              autoCorrect="off"
+              id={`iv-lot-${row.id}`}
+              placeholder={sources.get(row.id)?.lotImage ? "원본 확인" : "선택"}
+              value={row.lot}
+              onChange={(e) => patch(row.id, { lot: e.target.value })}
+            />
+          </label>
+          <label>
+            수량
+            {/* Let the browser keep the typed text and caret during edits. */}
+            <input
+              type="text"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              defaultValue={row.count || ""}
+              aria-invalid={!!visibleErrors[i].count}
+              aria-describedby={
+                visibleErrors[i].count ? `iv-${row.id}-count-error` : undefined
+              }
+              onChange={(e) =>
+                patch(row.id, { count: quantityValue(e.target.value) })
+              }
+            />
+          </label>
+        </div>
+        {visibleErrors[i].count && (
+          <p className="iv-error" id={`iv-${row.id}-count-error`}>
+            {i + 1}번 · {visibleErrors[i].count}
+          </p>
+        )}
+        <label>
+          보험코드 또는 표준코드
+          <input
+            readOnly={!!row.found}
+            type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="선택"
+            value={row.code ?? ""}
+            aria-invalid={!!visibleErrors[i].code}
+            aria-describedby={
+              visibleErrors[i].code ? `iv-${row.id}-code-error` : undefined
+            }
+            onChange={(e) =>
+              patch(row.id, {
+                code: e.target.value,
+                ...(row.code && choices.get(row.code)?.includes(row.name)
+                  ? { name: "" }
+                  : {}),
+              })
+            }
+          />
+        </label>
+        {visibleErrors[i].code && (
+          <p className="iv-error" id={`iv-${row.id}-code-error`}>
+            {i + 1}번 · {visibleErrors[i].code}
+          </p>
+        )}
+        {sources.get(row.id)?.codeImage && !row.name && (
+          <div className="iv-lot-source">
+            <small>코드 원본</small>
+            <img
+              alt={`${i + 1}번 코드 원본`}
+              src={sources.get(row.id)?.codeImage}
+            />
+          </div>
+        )}
+        {inlineRow && (
+          <div className="iv-pair">
+            <button type="button" className="iv-soft" onClick={closeRowEdit}>
+              취소
+            </button>
+            <button type="button" className="iv-main" onClick={finish}>
+              저장
+            </button>
+          </div>
+        )}
+      </fieldset>
     );
   }
   if (selected)
@@ -321,7 +543,8 @@ export function InvoiceScreen({
         <button
           aria-label="뒤로"
           onClick={() => {
-            if (editing && rows !== initial) setLeaving(true);
+            if (inlineRow) closeRowEdit();
+            else if (editing && rows !== initial) setLeaving(true);
             else onClose();
           }}
         >
@@ -334,14 +557,14 @@ export function InvoiceScreen({
               ? "임의 약품 입고"
               : "명세서로 찾기"}
         </h1>
-        {!editing && (
+        {!editing && !inlineRow && (
           <button
             onClick={() => {
               setEditing(true);
               setInfo("");
             }}
           >
-            수정
+            전체 수정
           </button>
         )}
       </header>
@@ -496,163 +719,7 @@ export function InvoiceScreen({
                 {info}
               </p>
             )}
-            {progress.map((row, i) => (
-              <fieldset
-                key={row.id}
-                id={"iv-" + row.id}
-                disabled={checking || active}
-                className="iv-edit"
-              >
-                <div className="iv-row">
-                  <b>
-                    {i + 1}번 {row.found > 0 ? ` · ${row.found}개 담김` : ""}
-                  </b>
-                  {!manualStage && !row.found && (
-                    <button
-                      aria-label={`${i + 1}번 삭제`}
-                      onClick={() =>
-                        setRows((list) => list.filter((r) => r.id !== row.id))
-                      }
-                    >
-                      <Trash2 size={17} />
-                    </button>
-                  )}
-                </div>
-                {!showErrors &&
-                  sources.has(row.id) &&
-                  !row.code &&
-                  !row.name && (
-                    <small>
-                      보험코드를 읽지 못했어요. 원본에서 확인해 주세요.
-                    </small>
-                  )}
-                <BatchSummary rows={progress} index={i} />
-                {!showErrors &&
-                  row.code &&
-                  choices.has(row.code) &&
-                  !row.name && (
-                    <small>
-                      {choices.get(row.code)!.length > 1
-                        ? "약품명을 선택하거나 입력해 주세요."
-                        : "코드와 일치하는 약품명을 확인해 주세요."}
-                    </small>
-                  )}
-                {row.code &&
-                  !row.found &&
-                  (choices.get(row.code)?.length ?? 0) > 1 &&
-                  choices.get(row.code)!.map((name) => (
-                    <button key={name} onClick={() => patch(row.id, { name })}>
-                      {name}
-                    </button>
-                  ))}
-                <input
-                  aria-label={`${i + 1}번 약품명`}
-                  aria-invalid={!!visibleErrors[i].name}
-                  aria-describedby={
-                    visibleErrors[i].name
-                      ? `iv-${row.id}-name-error`
-                      : undefined
-                  }
-                  readOnly={!!row.found}
-                  placeholder="약품명과 함량"
-                  value={row.name}
-                  onChange={(e) => patch(row.id, { name: e.target.value })}
-                />
-                {visibleErrors[i].name && (
-                  <p className="iv-error" id={`iv-${row.id}-name-error`}>
-                    {i + 1}번 · {visibleErrors[i].name}
-                  </p>
-                )}
-                {sources.get(row.id)?.lotImage && (
-                  <div className="iv-lot-source">
-                    <small>제조번호 원본</small>
-                    <img
-                      alt={`${i + 1}번 제조번호 원본`}
-                      src={sources.get(row.id)?.lotImage}
-                    />
-                  </div>
-                )}
-                <div className="iv-fields">
-                  <label>
-                    제조번호
-                    <input
-                      readOnly={!!row.found}
-                      autoCapitalize="off"
-                      autoCorrect="off"
-                      id={`iv-lot-${row.id}`}
-                      placeholder={
-                        sources.get(row.id)?.lotImage ? "원본 확인" : "선택"
-                      }
-                      value={row.lot}
-                      onChange={(e) => patch(row.id, { lot: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    수량
-                    <input
-                      inputMode="numeric"
-                      value={row.count || ""}
-                      aria-invalid={!!visibleErrors[i].count}
-                      aria-describedby={
-                        visibleErrors[i].count
-                          ? `iv-${row.id}-count-error`
-                          : undefined
-                      }
-                      maxLength={4}
-                      onChange={(e) =>
-                        patch(row.id, {
-                          count: Number(e.target.value.replace(/\D/g, "")),
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-                {visibleErrors[i].count && (
-                  <p className="iv-error" id={`iv-${row.id}-count-error`}>
-                    {i + 1}번 · {visibleErrors[i].count}
-                  </p>
-                )}
-                <label>
-                  보험코드 또는 표준코드
-                  <input
-                    readOnly={!!row.found}
-                    inputMode="numeric"
-                    maxLength={14}
-                    placeholder="선택"
-                    value={row.code ?? ""}
-                    aria-invalid={!!visibleErrors[i].code}
-                    aria-describedby={
-                      visibleErrors[i].code
-                        ? `iv-${row.id}-code-error`
-                        : undefined
-                    }
-                    onChange={(e) =>
-                      patch(row.id, {
-                        code: e.target.value.trim(),
-                        ...(row.code &&
-                        choices.get(row.code)?.includes(row.name)
-                          ? { name: "" }
-                          : {}),
-                      })
-                    }
-                  />
-                </label>
-                {visibleErrors[i].code && (
-                  <p className="iv-error" id={`iv-${row.id}-code-error`}>
-                    {i + 1}번 · {visibleErrors[i].code}
-                  </p>
-                )}
-                {sources.get(row.id)?.codeImage && !row.name && (
-                  <div className="iv-lot-source">
-                    <small>코드 원본</small>
-                    <img
-                      alt={`${i + 1}번 코드 원본`}
-                      src={sources.get(row.id)?.codeImage}
-                    />
-                  </div>
-                )}
-              </fieldset>
-            ))}
+            {fields.map(rowEditor)}
             {!manualStage && (
               <button
                 className="iv-wide"
@@ -675,52 +742,52 @@ export function InvoiceScreen({
         ) : (
           <>
             <h2>
-              {remaining ? `남은 수량 ${remaining}개` : "모든 품목을 담았어요"}
+              {!remaining
+                ? "모든 품목을 담았어요"
+                : guide.manual
+                  ? `임의 처리할 수량 ${remaining}개`
+                  : guide.target
+                    ? `남은 QR ${remaining - guide.deferred}개`
+                    : "QR 확인을 마쳤어요"}
             </h2>
             <div className="iv-row">
               <span>
-                {rows.length}행 중 {rows.length - missing.length}행 완료
+                {guide.deferred > 0 && !guide.manual
+                  ? `담은 수량 ${guide.found}개 · 임의 예정 ${guide.deferred}개`
+                  : `${rows.length}행 중 ${rows.length - missing.length}행 완료`}
               </span>
-              <button onClick={() => setOnlyOpen(!onlyOpen)}>
+              <button
+                disabled={!!inlineRow}
+                onClick={() => setOnlyOpen(!onlyOpen)}
+              >
                 {onlyOpen ? "모두 보기" : "남은 것만"}
               </button>
             </div>
             <p>
               {guide.manual
                 ? "표시해 둔 약품을 명세서 순서로 처리합니다. 실제 수령한 포장만 확인해 주세요."
-                : "명세서 순서로 스캔해요. 같은 약품에 제조번호가 여러 개면 어느 번호부터 찍어도 돼요."}
+                : guide.target
+                  ? "명세서 순서로 스캔해요. 같은 약품은 어느 제조번호부터 찍어도 돼요."
+                  : "임의 처리 예정인 약품은 QR 입고 후에 따로 처리해요."}
             </p>
             {(onlyOpen ? missing : progress).map((r) => {
+              const index = progress.indexOf(r);
+              if (inlineId === r.id) return rowEditor(fields[index], index);
               const next = guide.nextManual?.id === r.id;
-              const undo = !guide.manual && r.deferred && r.count > r.found;
               const done = r.count === r.found;
-              return (
-                <button
-                  className="iv-item"
-                  aria-current={guide.target?.id === r.id ? "step" : undefined}
-                  disabled={!next && !undo}
-                  key={r.id}
-                  onClick={() => {
-                    if (next) setSelected(r);
-                    else if (undo)
-                      onSave(
-                        rows.map((line) =>
-                          line.id === r.id
-                            ? { ...line, deferred: false }
-                            : line,
-                        ),
-                      );
-                  }}
-                >
+              const current = guide.openLots.some((line) => line.id === r.id);
+              const details = (
+                <>
                   <span>
                     <strong>{r.name}</strong>
                     <small>
                       {r.lot ? `제조번호 ${r.lot}` : "제조번호 비교 생략"}
                       {r.code ? ` · ${r.code}` : ""}
                     </small>
-                    {undo && <small>✓ 임의 처리 예정 · 체크 해제</small>}
                     {next && <small>약품과 수량 확인하기</small>}
-                    {guide.target?.id === r.id && <small>현재 찾는 약품</small>}
+                    {current && (
+                      <small>현재 찾는 약품 · 남은 QR {r.available}개</small>
+                    )}
                   </span>
                   <b>
                     {r.found}/{r.count}
@@ -730,18 +797,82 @@ export function InvoiceScreen({
                   ) : next ? (
                     <ChevronRight size={17} />
                   ) : null}
-                </button>
+                </>
+              );
+              return (
+                <div key={r.id} className="iv-line">
+                  <div className="iv-line-main">
+                    {next ? (
+                      <button
+                        disabled={!!inlineRow}
+                        className="iv-item"
+                        onClick={() => setSelected(r)}
+                      >
+                        {details}
+                      </button>
+                    ) : (
+                      <div
+                        className="iv-item"
+                        aria-current={current ? "step" : undefined}
+                      >
+                        {details}
+                      </div>
+                    )}
+                    {!done && !(guide.manual && r.found) && (
+                      <button
+                        type="button"
+                        className="iv-edit-row"
+                        aria-label={`${index + 1}번 ${r.name} 수정`}
+                        disabled={!!inlineRow || leaving}
+                        onClick={() => startRowEdit(r.id)}
+                      >
+                        <Pencil size={15} aria-hidden="true" />
+                        수정
+                      </button>
+                    )}
+                  </div>
+                  {r.pending > 0 && (
+                    <div className="iv-reservation">
+                      <span>임의 처리 예정 {r.pending}개</span>
+                      {canUndo && (
+                        <button
+                          type="button"
+                          disabled={!!inlineRow}
+                          aria-label={`${r.name} ${r.lot} 임의 처리 1개 해제`}
+                          onClick={() => {
+                            const updated = changeInvoiceDeferral(
+                              rows,
+                              queue,
+                              r.id,
+                              -1,
+                            );
+                            setRows(updated);
+                            onUpdate(updated);
+                          }}
+                        >
+                          <Undo2 size={16} aria-hidden="true" />
+                          1개 해제
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
-            {guide.manual && !queue.length && (
-              <button
-                className="iv-wide"
-                onClick={() => onSave(rows.map(({ deferred, ...row }) => row))}
-              >
-                체크 해제하고 QR 다시 찾기
-              </button>
-            )}
-            {!guide.manual && (
+            {!inlineRow &&
+              guide.manual &&
+              !queue.length &&
+              guide.deferred > 1 && (
+                <button
+                  className="iv-wide iv-clear-all"
+                  onClick={() =>
+                    onSave(rows.map(({ deferred, ...row }) => row))
+                  }
+                >
+                  전체 해제하고 QR 다시 찾기
+                </button>
+              )}
+            {!inlineRow && !guide.manual && (
               <button className="iv-wide" onClick={() => setLeaving(true)}>
                 명세서 모드 종료
               </button>
@@ -749,7 +880,7 @@ export function InvoiceScreen({
           </>
         )}
       </div>
-      {leaving ? (
+      {inlineRow ? null : leaving ? (
         <footer>
           <p>
             {editing
@@ -808,7 +939,8 @@ function ManualLine({
   back: () => void;
 }) {
   const [keyword, setKeyword] = useState(row.code || row.name);
-  const [count, setCount] = useState(row.count - row.found);
+  const [countText, setCountText] = useState(String(row.count - row.found));
+  const count = quantityValue(countText);
   const [items, setItems] = useState<Candidate[]>([]);
   const [picked, setPicked] = useState<Candidate>();
   const [message, setMessage] = useState("");
@@ -909,11 +1041,12 @@ function ManualLine({
             <h3>2. 받은 포장 수량 확인</h3>
             <input
               aria-label="받은 포장 수량"
-              inputMode="numeric"
-              value={count || ""}
-              onChange={(e) =>
-                setCount(Number(e.target.value.replace(/\D/g, "")))
-              }
+              type="text"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={countText}
+              onChange={(e) => setCountText(e.target.value)}
             />
             {(!count || count > max) && <p>1~{max}개 사이로 입력하세요.</p>}
           </>
@@ -939,6 +1072,49 @@ function comparison(value: string, other: string) {
   if (value.length !== other.length) return <mark>{value}</mark>;
   return Array.from(value, (letter, i) =>
     letter === other[i] ? letter : <mark key={i}>{letter}</mark>,
+  );
+}
+
+export function InvoiceDeferChoice({
+  options,
+  onSelect,
+  onCancel,
+}: {
+  options: ReturnType<typeof invoiceGuide>["lotOptions"];
+  onSelect: (id: string) => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    dialog.querySelector("h2")?.focus();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label="임의 처리 제조번호 선택"
+      className="invoice iv-dialog"
+      onCancel={onCancel}
+    >
+      <h2 tabIndex={-1}>어느 제조번호를 찾지 못했나요?</h2>
+      <p>선택한 제조번호에서 1개만 임의 처리로 표시해요.</p>
+      {options.map((option) => (
+        <button
+          className="iv-item"
+          key={option.id}
+          onClick={() => onSelect(option.id)}
+        >
+          <span>{option.lot || "제조번호 없음"}</span>
+          <b>남은 {option.remaining}개</b>
+          <ChevronRight size={16} />
+        </button>
+      ))}
+      <button className="iv-wide" onClick={onCancel}>
+        취소
+      </button>
+    </dialog>
   );
 }
 
@@ -1024,17 +1200,26 @@ export function InvoiceChoice({
 function BatchSummary({ rows, index }: { rows: Row[]; index: number }) {
   const batch = invoiceBatch(rows, index);
   if (batch.length < 2 || batch[0].id !== rows[index].id) return null;
+  const lots = new Map<string, number>();
+  for (const line of batch)
+    lots.set(line.lot, (lots.get(line.lot) ?? 0) + line.count);
+  if (lots.size < 2) return null;
   return (
     <div className="iv-batches">
       <strong>
-        제조번호 {batch.length}개 ·{" "}
+        제조번호 {lots.size}개 ·{" "}
         {batch.every((r) => r.count > 0)
           ? `총 ${batch.reduce((n, r) => n + r.count, 0)}개`
           : "수량 확인 필요"}
       </strong>
       <small>
-        {batch
-          .map((r) => r.lot + " " + (r.count ? r.count + "개" : "수량 미확인"))
+        {Array.from(lots)
+          .map(
+            ([lot, count]) =>
+              (lot || "번호 없음") +
+              " " +
+              (count ? count + "개" : "수량 미확인"),
+          )
           .join(" · ")}
       </small>
     </div>
