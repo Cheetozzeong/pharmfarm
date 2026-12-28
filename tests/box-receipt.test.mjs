@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { receiptSerialKey } from "../src/receiptSerial.ts";
 const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile(
   "App.tsx",
@@ -76,6 +77,37 @@ const response = (count) => ({
   ],
 });
 const item = (drug) => ({ id: "box-test", qr, drug });
+
+test("three packs with a shared serial prefix stay distinct when the serial contains 10", () => {
+  const prefix = "01088064160196101729123021";
+  const serials = ["ABCDEF101", "ABCDEF102", "ABCDEF103"];
+  for (const parse of [context.parseQrPayload, context.parseBarcodePayload]) {
+    const packs = serials.map((sn) => parse(prefix + sn));
+    assert.deepEqual(
+      packs.map((pack) => pack.sn),
+      serials,
+    );
+    assert.ok(packs.every((pack) => pack.lot === ""));
+    const keys = new Set(packs.map(receiptSerialKey));
+    assert.equal(keys.size, 3);
+    assert.ok(keys.has(receiptSerialKey(parse(prefix + serials[1]))));
+  }
+});
+
+test("compact serials respect field separators, including a following lot", () => {
+  const prefix = "010880641601961021";
+  const sn = "PACK1017291230";
+  const terminal = context.parseQrPayload(prefix + sn);
+  assert.equal(terminal.sn, sn);
+  assert.equal(terminal.exp, "");
+  assert.equal(terminal.lot, "");
+  const separated = context.parseQrPayload(prefix + sn + "\x1d10LOT123");
+  assert.equal(separated.sn, sn);
+  assert.equal(separated.lot, "LOT123");
+  const lotFirst = context.parseQrPayload("010880641601961010LOT12321" + sn);
+  assert.equal(lotFirst.sn, sn);
+  assert.equal(lotFirst.lot, "LOT123");
+});
 
 test("QR and barcode modes preserve box PC, serial, lot and expiry", () => {
   for (const input of [hri, compact]) {

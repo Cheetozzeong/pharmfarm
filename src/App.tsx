@@ -2773,10 +2773,15 @@ function parseCompactGs1Tokens(
 
   const valueStart = tokenIndex + 2;
   const separatorIndex = raw.indexOf("\x1d", valueStart);
+  // A terminal GS1 serial may contain digits such as 10 or 17. Splitting
+  // those into guessed fields can give several packages the same serial.
+  const terminalSerial = ai === "21" && raw.length - valueStart <= maxLength;
   const valueEndCandidates =
     separatorIndex >= 0
       ? [separatorIndex]
-      : compactGs1VariableEndCandidates(raw, valueStart, maxLength, seen);
+      : terminalSerial
+        ? [raw.length]
+        : compactGs1VariableEndCandidates(raw, valueStart, maxLength, seen);
 
   return valueEndCandidates.flatMap((valueEnd) => {
     const value = raw.slice(valueStart, valueEnd).replace(/\x1d/g, "").trim();
