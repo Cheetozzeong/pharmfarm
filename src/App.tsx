@@ -15,6 +15,7 @@ import { ReceiptStatement } from "./ReceiptStatement";
 import { ReceiptDraftList, useReceiptDraft } from "./ReceiptDrafts";
 import { groupReceiptScans, receiptDraftScope } from "./receiptWork";
 import type { ReceiptDraft } from "./receiptWork";
+import { findPriorReceipt, receiptSerialKey } from "./receiptSerial";
 import { useToast } from "./Toast";
 import { BoxReceiptQuantity } from "./BoxReceiptQuantity";
 import {
@@ -162,8 +163,10 @@ type QrFields = {
   errors: string[];
 };
 
+type ScanResult = string | { title: string; detail: string };
+
 type ScanHandleResult =
-  | { kind: "accepted"; qr: QrFields; cooldownMs?: number }
+  | { kind: "accepted"; cooldownMs?: number }
   | { kind: "handled"; cooldownMs?: number; suppressBarcodeInput?: boolean }
   | null;
 
@@ -607,33 +610,6 @@ const demoWholesalers: Wholesaler[] = [
   { id: "20", name: "지오영 도매", meta: "공통 · 경기 성남" },
   { id: "30", name: "백제약품", meta: "공통 · 전국" },
   { id: "90", name: "우리동네 직거래", meta: "약국 등록" },
-];
-
-const demoMasters: DrugMaster[] = [
-  {
-    pc: "8806400017004",
-    insuranceCode: "640001700",
-    name: "타이레놀정 500mg",
-    productTotalQuantity: 30,
-    price: 86,
-    matchStatus: "NORMAL",
-  },
-  {
-    pc: "8806526045210",
-    insuranceCode: "652604520",
-    name: "아목시실린 250mg",
-    productTotalQuantity: 30,
-    price: 124,
-    matchStatus: "NAME_MATCH",
-  },
-  {
-    pc: "8899000000201",
-    insuranceCode: "3PF000124",
-    name: "비급여 연고 20g",
-    productTotalQuantity: 30,
-    price: 0,
-    matchStatus: "VIRTUAL",
-  },
 ];
 
 const initialStocks: StockItem[] = [
@@ -2008,6 +1984,21 @@ function unwrapObjectPayload(raw: unknown): Record<string, unknown> {
   return item;
 }
 
+async function lookupReceiptSerial(code: Pick<QrFields, "pc" | "sn">) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await apiFetch<unknown>("/returns/lookup", {
+      method: "POST",
+      body: JSON.stringify(code),
+      signal: controller.signal,
+    });
+    return unwrapObjectPayload(response);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 function firstArrayPayload(raw: unknown, keys: string[]) {
   if (Array.isArray(raw)) return raw;
 
@@ -2265,11 +2256,6 @@ function normalizeLookupSn(value: unknown, fallback: string) {
   return sn.startsWith("PC_ONLY:") ? "" : sn;
 }
 
-function hasPhysicalSn(value: string | undefined) {
-  const sn = (value ?? "").trim();
-  return sn.length > 0 && !sn.startsWith("PC_ONLY:");
-}
-
 function isPlaceholderReceiptDrugName(value: string | undefined) {
   const name = normalizeSearchText(value ?? "");
   return !name || name === normalizeSearchText("미확인 약품");
@@ -2280,7 +2266,7 @@ function getReceiptIssueReason(
   duplicatedVirtualCode = false,
 ) {
   if (item.qr.errors.length > 0) {
-    return `QR 필드 오류: ${item.qr.errors.join(", ")}`;
+    return "약품 코드를 읽지 못했어요. QR 전체가 보이도록 다시 촬영해 주세요.";
   }
 
   if (!item.drug.drugMasterId) {
@@ -2595,37 +2581,18 @@ function getLowConfidenceBarcodeReason(rawValue: string, qr: QrFields) {
   const raw = rawValue.trim();
   const rawDigits = raw.replace(/\D/g, "");
   const pc = normalizeBarcodePc(qr.pc || rawDigits || raw);
-  if (!pc) {
-    return "바코드 값을 읽었지만 약품 PC로 판단할 수 없습니다. 바코드를 프레임 안에 다시 맞춰주세요.";
-  }
-  if (isBoxPackagePc(pc)) return "";
-  if (!/^\d{13}$/.test(pc)) {
-    return "약품 표준코드 또는 유효한 박스 코드인지 확인해 주세요.";
-  }
-  if (!pc.startsWith("880")) {
-    return "880으로 시작하는 약품 표준코드가 아니어서 무시했습니다.";
-  }
-  return "";
+  if (isBoxPackagePc(pc) || /^880\d{10}$/.test(pc)) return "";
+  return "약품 바코드를 읽지 못했어요.";
 }
 
-function getLowConfidenceSnReason(qr: QrFields) {
+function hasUnreliableSerial(qr: QrFields) {
   const sn = qr.sn.trim();
-  if (!sn) return "";
-
-  const comparableSn = sn.replace(/[^0-9A-Za-z]/g, "");
-  const comparableLot = qr.lot.trim().replace(/[^0-9A-Za-z]/g, "");
-  if (comparableLot && comparableSn === comparableLot) {
-    return `SN이 LOT(${qr.lot})와 같게 인식되었습니다.`;
-  }
-
-  if (
-    comparableSn.length > 0 &&
-    comparableSn.length < minimumReliableSnLength
-  ) {
-    return `SN이 ${sn}로 너무 짧게 인식되었습니다.`;
-  }
-
-  return "";
+  // A product barcode can legitimately omit the serial. An empty serial
+  // field, however, must not silently bypass the package history check.
+  if (!sn) return /\(21\)|\b(?:sn|serial|21)\s*[:=]|\x1d21$/i.test(qr.raw);
+  const serial = sn.replace(/[^0-9A-Za-z]/g, "");
+  const lot = qr.lot.replace(/[^0-9A-Za-z]/g, "");
+  return serial.length < minimumReliableSnLength || serial === lot;
 }
 
 function normalizePc(value: string) {
@@ -2963,20 +2930,6 @@ function getExpiryAudioSources(notice: ScanExpiryNotice) {
     `/audio/year/${notice.year}.mp3`,
     `/audio/month/${String(notice.month).padStart(2, "0")}.mp3`,
   ];
-}
-
-function resolveDrug(pc: string): DrugMaster {
-  const match = demoMasters.find((drug) => drug.pc === pc);
-  if (match) return match;
-
-  return {
-    pc,
-    insuranceCode: `3PF${pc.slice(-6).padStart(6, "0")}`,
-    name: "미확인 약품",
-    productTotalQuantity: 0,
-    price: 0,
-    matchStatus: "MISSING",
-  };
 }
 
 function statusText(status: MatchStatus) {
@@ -4456,7 +4409,7 @@ function MobileApp({
   const [receiptQueue, setReceiptQueue] = useState<ReceiptQueueItem[]>(() =>
     receiptMatchPreview ? createReceiptMatchPreviewQueue() : [],
   );
-  const [lastScanName, setLastScanName] = useState(() =>
+  const [lastScanName, setLastScanName] = useState<ScanResult>(() =>
     returnPreview
       ? "반품할 약품을 스캔하세요"
       : receiptMatchPreview
@@ -4713,6 +4666,8 @@ function MobileApp({
     items: receiptQueue,
   });
   const pendingScans = useRef(0);
+  const pendingSerials = useRef(new Set<string>());
+  const latestReceiptScan = useRef<QrFields | null>(null);
   const scanSession = useRef(0);
   const [submittingReceipt, setSubmittingReceipt] = useState(false);
 
@@ -4916,6 +4871,7 @@ function MobileApp({
       clearAuthTokens();
       scanSession.current++;
       pendingScans.current = 0;
+      pendingSerials.current.clear();
       setDraftReady(false);
       setAuthAccount(null);
       setApiState("unauthorized");
@@ -5552,68 +5508,96 @@ function MobileApp({
     [patchReceiptDrug, receiptQueue, setApiFallback],
   );
 
-  const notifyDuplicateReceiptQr = useCallback(() => {
-    setLastScanName("이미 처리된 약품입니다");
-    setScanNotice("이미 입고됐거나 현재 목록에 있는 QR입니다.");
-    playScanSound();
-    window.setTimeout(playAlreadyProcessedAudio, 120);
-  }, [playAlreadyProcessedAudio, playScanSound]);
-
   const addReceiptQr = useCallback(
-    async (qr: QrFields) => {
-      const hasDuplicateCheckSn = hasPhysicalSn(qr.sn);
-      const alreadyReceived = traces.some(
-        (trace) =>
-          hasDuplicateCheckSn && trace.pc === qr.pc && trace.sn === qr.sn,
-      );
-      const duplicated = receiptQueue.some(
-        (item) =>
-          hasDuplicateCheckSn && item.qr.pc === qr.pc && item.qr.sn === qr.sn,
-      );
-
-      if (alreadyReceived || duplicated) {
-        notifyDuplicateReceiptQr();
-        return true;
-      }
-
-      setLastScanName("기준 데이터 조회 중");
-      setScanNotice("QR의 PC로 1번/2번 기준 데이터를 검증하고 있습니다.");
-
-      let drug: DrugMaster;
+    async (qr: QrFields, key: string | null) => {
       const session = scanSession.current;
+      const isLatest = () => latestReceiptScan.current === qr;
+      const warn = (title: string, detail: string) => {
+        if (isLatest()) {
+          setLastScanName({ title, detail });
+          setScanNotice("입고 목록에 추가하지 않았어요.");
+          lastDetectedRef.current.cooldownMs = duplicateScanCooldownMs;
+        } else {
+          toast(`${title} · ${detail}`, { tone: "error" });
+        }
+      };
+
+      setLastScanName(key ? "입고 이력 확인 중…" : "약품 확인 중…");
+      setScanNotice("약품 정보를 확인하고 있어요.");
+      if (key) pendingSerials.current.add(key);
       pendingScans.current++;
+      let checkingHistory = Boolean(key);
       try {
-        drug = await validateReceiptQr(qr);
-        if (session !== scanSession.current) return false;
+        if (key) {
+          const prior = await findPriorReceipt(qr, lookupReceiptSerial);
+          if (session !== scanSession.current) return;
+          if (prior) {
+            const date = formatTransactionAt(prior.receivedAt, "").slice(0, 10);
+            warn(
+              "이미 입고된 약품입니다",
+              [date, prior.wholesaler, `일련번호 ${qr.sn}`]
+                .filter(Boolean)
+                .join(" · "),
+            );
+            if (isLatest()) playAlreadyProcessedAudio();
+            return;
+          }
+        }
+
+        checkingHistory = false;
+        const drug = await validateReceiptQr(qr);
+        if (session !== scanSession.current) return;
         setApiState("connected");
         setApiMessage("QR 검증 완료");
+        const item = { id: createId("Q"), qr, drug };
+        setReceiptQueue((current) =>
+          key && current.some((row) => receiptSerialKey(row.qr) === key)
+            ? current
+            : [item, ...current],
+        );
+        if (!isLatest()) return;
+        setLastScanName(drug.name);
+        setScanNotice(
+          !key
+            ? "일련번호가 없어 중복 확인 없이 추가했어요."
+            : !qr.exp
+              ? missingExpiryReceiptNotice
+              : drug.matchStatus === "MISSING"
+                ? "목록에 추가했어요. 입고 전 약품 정보를 입력해 주세요."
+                : "입고 이력이 없어 목록에 추가했어요.",
+        );
+        playScanSound();
+        presentScanExpiry(qr);
       } catch (error) {
-        if (session !== scanSession.current) return false;
-        setApiFallback(error);
-        drug = resolveDrug(qr.pc);
+        if (session !== scanSession.current) return;
+        if (error instanceof Error && error.message === "UNAUTHORIZED") {
+          setApiFallback(error);
+          return;
+        }
+        const forbidden =
+          error instanceof Error && error.message === "FORBIDDEN";
+        if (forbidden) setApiFallback(error);
+        warn(
+          checkingHistory ? "입고 이력 조회 실패" : "약품 정보 조회 실패",
+          forbidden
+            ? "현재 계정의 조회 권한을 확인해 주세요."
+            : [key && `일련번호 ${qr.sn}`, "다시 스캔해 주세요."]
+                .filter(Boolean)
+                .join(" · "),
+        );
       } finally {
-        if (session === scanSession.current) pendingScans.current--;
+        if (session === scanSession.current) {
+          if (key) pendingSerials.current.delete(key);
+          pendingScans.current--;
+        }
       }
-
-      setReceiptQueue((current) => [
-        { id: createId("Q"), qr, drug },
-        ...current,
-      ]);
-      setLastScanName(drug.name);
-      setScanNotice(
-        !qr.exp
-          ? missingExpiryReceiptNotice
-          : drug.matchStatus === "MISSING"
-            ? "기준 데이터 미등록 QR입니다. 임의 약품 정보 입력 후 입고할 수 있습니다."
-            : `${drug.name} 입고 스캔 완료 · 목록에 추가했습니다.`,
-      );
-      return true;
     },
     [
-      notifyDuplicateReceiptQr,
-      receiptQueue,
+      playAlreadyProcessedAudio,
+      playScanSound,
+      presentScanExpiry,
       setApiFallback,
-      traces,
+      toast,
       validateReceiptQr,
     ],
   );
@@ -5801,47 +5785,45 @@ function MobileApp({
         effectiveScanCodeMode === "barcode"
           ? parseBarcodePayload(payload)
           : parseQrPayload(payload);
-      const lowConfidenceBarcodeReason =
-        effectiveScanCodeMode === "barcode"
-          ? getLowConfidenceBarcodeReason(payload, qr)
-          : "";
-      const lowConfidenceSnReason = getLowConfidenceSnReason(qr);
+      const invalidBarcode =
+        effectiveScanCodeMode === "barcode" &&
+        getLowConfidenceBarcodeReason(payload, qr);
       const codeLabel = scanCodeModeLabel(effectiveScanCodeMode);
 
-      if (lowConfidenceBarcodeReason) {
-        setLastScanName("바코드 재촬영 필요");
-        setScanNotice(lowConfidenceBarcodeReason);
+      if (
+        invalidBarcode ||
+        !/^\d{13,14}$/.test(qr.pc) ||
+        hasUnreliableSerial(qr)
+      ) {
+        latestReceiptScan.current = null;
+        clearScanExpiryFeedback();
+        const detail = forcedScanCodeMode
+          ? "입력한 바코드 번호를 다시 확인해 주세요."
+          : `${codeLabel} 전체가 보이도록 다시 촬영해 주세요.`;
+        const title = forcedScanCodeMode
+          ? "바코드를 확인해 주세요"
+          : "코드를 읽지 못했어요";
+        setLastScanName({ title, detail });
+        setScanNotice(
+          forcedScanCodeMode
+            ? detail
+            : "카메라를 조금 떨어뜨리고 초점을 맞춰 주세요.",
+        );
+        if (forcedScanCodeMode) toast(detail, { tone: "error" });
         return {
           kind: "handled",
-          cooldownMs: invalidBarcodeScanCooldownMs,
-          suppressBarcodeInput: true,
+          cooldownMs: invalidBarcode
+            ? invalidBarcodeScanCooldownMs
+            : retakeScanCooldownMs,
+          suppressBarcodeInput: Boolean(invalidBarcode),
         };
       }
 
-      if (lowConfidenceSnReason) {
-        setLastScanName("SN 재촬영 필요");
-        setScanNotice(
-          `${lowConfidenceSnReason}\n카메라를 조금 떨어뜨리고 ${codeLabel} 전체를 다시 맞춰주세요.`,
-        );
-        return { kind: "handled", cooldownMs: retakeScanCooldownMs };
-      }
-
       if (modeRef.current === "return") {
-        if (!qr.pc) {
-          setLastScanName("PC 없음");
-          setScanNotice("반품 조회에는 최소 PC 값이 필요합니다.");
-          return null;
-        }
         void lookupReturn(qr);
-        return { kind: "accepted", qr };
-      }
-
-      if (qr.errors.length > 0) {
-        setLastScanName(qr.errors.join(", "));
-        setScanNotice(
-          `${codeLabel} 값은 읽었지만 PC 값을 파싱하지 못했습니다.`,
-        );
-        return null;
+        playScanSound();
+        clearScanExpiryFeedback();
+        return { kind: "accepted" };
       }
 
       if (!selectedWholesaler) {
@@ -5852,32 +5834,34 @@ function MobileApp({
         setScreen("wholesaler");
         return null;
       }
-      const hasDuplicateCheckSn = hasPhysicalSn(qr.sn);
-      const alreadyReceived = traces.some(
-        (trace) =>
-          hasDuplicateCheckSn && trace.pc === qr.pc && trace.sn === qr.sn,
-      );
-      const duplicated = receiptQueue.some(
-        (item) =>
-          hasDuplicateCheckSn && item.qr.pc === qr.pc && item.qr.sn === qr.sn,
-      );
+      const key = receiptSerialKey(qr);
+      if (key && pendingSerials.current.has(key)) return { kind: "handled" };
 
-      if (alreadyReceived || duplicated) {
-        notifyDuplicateReceiptQr();
-        return { kind: "handled", cooldownMs: duplicateScanCooldownMs };
+      latestReceiptScan.current = qr;
+      clearScanExpiryFeedback();
+      if (key && receiptQueue.some((row) => receiptSerialKey(row.qr) === key)) {
+        setLastScanName({
+          title: "이미 입고 목록에 있어요",
+          detail: `일련번호 ${qr.sn}`,
+        });
+        setScanNotice("같은 약품을 다시 추가하지 않았어요.");
+        playAlreadyProcessedAudio();
+        return { kind: "accepted", cooldownMs: duplicateScanCooldownMs };
       }
 
-      void addReceiptQr(qr);
-      return { kind: "accepted", qr };
+      void addReceiptQr(qr, key);
+      return { kind: "accepted" };
     },
     [
       addReceiptQr,
+      clearScanExpiryFeedback,
       lookupReturn,
-      notifyDuplicateReceiptQr,
+      playAlreadyProcessedAudio,
+      playScanSound,
       receiptQueue,
       scanCodeMode,
       selectedWholesaler,
-      traces,
+      toast,
     ],
   );
 
@@ -5890,18 +5874,9 @@ function MobileApp({
         return false;
       }
 
-      const handled = handlePayload(trimmed, "barcode");
-      if (!handled) return false;
-
-      if (handled.kind !== "accepted") {
-        return false;
-      }
-
-      playScanSound();
-      presentScanExpiry(handled.qr);
-      return true;
+      return handlePayload(trimmed, "barcode")?.kind === "accepted";
     },
-    [handlePayload, playScanSound, presentScanExpiry],
+    [handlePayload],
   );
 
   // Keep the video stream alive while receipt edits change duplicate checks.
@@ -5940,13 +5915,8 @@ function MobileApp({
         rejectedBarcodeUntilRef.current =
           now + (handled.cooldownMs ?? invalidBarcodeScanCooldownMs);
       }
-
-      if (handled?.kind === "accepted") {
-        playScanSound();
-        presentScanExpiry(handled.qr);
-      }
     },
-    [playScanSound, presentScanExpiry, scanCodeMode],
+    [scanCodeMode],
   );
 
   useEffect(() => {
@@ -6709,6 +6679,7 @@ function MobileApp({
   function logoutMobile() {
     scanSession.current++;
     pendingScans.current = 0;
+    pendingSerials.current.clear();
     scanDraft.reset();
     setDraftReady(false);
     setManualDraft(undefined);
@@ -7272,7 +7243,7 @@ function ScanScreen({
   apiState: ApiState;
   cameraActive: boolean;
   cameraError: string;
-  lastScanName: string;
+  lastScanName: ScanResult;
   mode: Mode;
   queueCount: number;
   scanCodeMode: ScanCodeMode;
@@ -7599,7 +7570,7 @@ function ScanScreen({
           <span className="corner bl" />
           <span className="scan-line" />
         </button>
-        <div className="scan-copy">
+        <div className="scan-copy" hidden={typeof lastScanName !== "string"}>
           <strong>
             {scanCodeMode === "barcode"
               ? isReceipt
@@ -7611,8 +7582,23 @@ function ScanScreen({
           </strong>
         </div>
         <div className="scan-result-stack">
-          <div className="scan-result">
-            <strong>{lastScanName}</strong>
+          <div
+            className={
+              typeof lastScanName === "string"
+                ? "scan-result"
+                : "scan-result has-detail"
+            }
+            role="status"
+            aria-atomic="true"
+          >
+            {typeof lastScanName === "string" ? (
+              <strong>{lastScanName}</strong>
+            ) : (
+              <>
+                <strong>{lastScanName.title}</strong>
+                <span>{lastScanName.detail}</span>
+              </>
+            )}
           </div>
           {isReceipt && queueCount > 0 && (
             <div className="receipt-actions">

@@ -917,6 +917,38 @@ p {
   white-space: nowrap;
 }
 
+.scan-result.has-detail {
+  flex-direction: column;
+  gap: 4px;
+  background: #121a26;
+  color: white;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.scan-result.has-detail strong {
+  font-size: 1rem;
+  white-space: normal;
+}
+
+@media (max-height: 760px) {
+  .scan-result-stack {
+    width: min(350px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+  }
+
+  .scan-result.has-detail {
+    padding: 6px 8px;
+    gap: 2px;
+  }
+
+  .scan-result-stack .receipt-actions .scan-draft-button {
+    padding-inline: 4px;
+  }
+}
+
 .scan-receipt-button {
   display: flex;
   width: 100%;
@@ -4634,13 +4666,13 @@ body:has(.cms-shell) {
   }
 
   .scan-box {
-    width: 210px;
-    height: 210px;
+    width: min(210px, 28svh);
+    height: min(210px, 28svh);
   }
 
   .scanner-zone {
     gap: 18px;
-    --scan-frame-center-y: 42%;
+    --scan-frame-center-y: 39%;
   }
 
   .scan-status-copy {
