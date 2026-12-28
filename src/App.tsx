@@ -20,6 +20,7 @@ import { findPriorReceipt, receiptSerialKey } from "./receiptSerial";
 import { InvoiceChoice, InvoiceDeferChoice, InvoiceScreen, InvoiceMatchFeedback } from "./InvoiceScreen";
 import { changeInvoiceDeferral, correctInvoiceRow, invoiceGuide, invoiceMatchDetail, manualCodeStatus, matchInvoice, remainingInvoice } from "./invoice";
 import type { InvoiceLine } from "./invoice";
+import { invoiceSearchKeyword, rankInvoiceCandidates } from "./invoice";
 import { useToast } from "./Toast";
 import { BoxReceiptQuantity } from "./BoxReceiptQuantity";
 import {
@@ -3369,6 +3370,41 @@ function blockAmbiguousManualReceiptCandidates(
   });
 }
 
+// A slow history lookup should not prevent reviewing the invoice or searching the master.
+async function optionalInvoiceLookup<T>(
+  signal: AbortSignal,
+  lookup: (signal: AbortSignal) => Promise<T[]>,
+): Promise<T[]> {
+  if (signal.aborted) return [];
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  const timeout = window.setTimeout(stop, 2000);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    return await lookup(controller.signal);
+  } catch {
+    return [];
+  } finally {
+    window.clearTimeout(timeout);
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+function invoiceReceiptHistory(keyword: string, signal: AbortSignal) {
+  return optionalInvoiceLookup(signal, async (requestSignal) => {
+    const params = new URLSearchParams({
+      keyword,
+      size: "30",
+      sortBy: "receivedAt",
+      sortDirection: "desc",
+    });
+    const response = await apiFetch<unknown>(`/receipts?${params}`, {
+      signal: requestSignal,
+    });
+    return receiptHistoryPayload(response).map(normalizeCmsReceiptHistory);
+  });
+}
+
 async function findRecentManualReceiptCandidates(
   histories: CmsReceiptHistory[],
   keyword: string,
@@ -5585,7 +5621,7 @@ function MobileApp({
     const { items, pageInfo } = normalizeCmsPageResponse(result, 50);
     if (pageInfo.totalPages > 1 || unwrapObjectPayload(result).last === false)
       return [];
-    return items
+    const candidates = items
       .map(normalizeCmsMaster)
       .filter((item) => item.active)
       .map(({ insuranceCode, standardCode, name }) => ({
@@ -5593,17 +5629,53 @@ function MobileApp({
         pc: standardCode,
         name,
       }));
+    // A unique name needs no ranking. Avoid a second request for every OCR row.
+    if (new Set(candidates.map((item) => item.name)).size < 2) return candidates;
+    const history = await invoiceReceiptHistory(keyword, signal);
+    return rankInvoiceCandidates(candidates, history, keyword);
   }
 
   const searchInvoiceProducts = useCallback(
     async (keyword: string, signal: AbortSignal) => {
-      const params = new URLSearchParams({ keyword, size: "30" });
-      const result = await apiFetch<unknown>(
-        `/receipts/manual/candidates?${params}`,
-        { signal },
+      const query = invoiceSearchKeyword(keyword);
+      async function candidates(term: string, requestSignal = signal) {
+        const params = new URLSearchParams({ keyword: term, size: "30" });
+        const result = await apiFetch<unknown>(
+          `/receipts/manual/candidates?${params}`,
+          { signal: requestSignal },
+        );
+        return arrayPayload(result).map((item, i) =>
+          normalizeManualReceiptCandidate(item, i, stocks),
+        );
+      }
+      const [results, history] = await Promise.all([
+        candidates(query),
+        invoiceReceiptHistory(query, signal),
+      ]);
+      if (signal.aborted) return [];
+      const known = new Set(results.map((item) => invoiceSearchKeyword(item.pc)));
+      const missing = history.filter(
+        (row) =>
+          !known.has(invoiceSearchKeyword(row.pc)) &&
+          (!/^\d{9}$/.test(query) ||
+            invoiceSearchKeyword(row.insuranceCode) === query),
       );
-      return arrayPayload(result).map((item, i) =>
-        normalizeManualReceiptCandidate(item, i, stocks),
+      // Recover packs omitted by the search limit using the existing manual
+      // receipt checks. Never offer a history-only placeholder for selection.
+      const extra = missing.length
+        ? await optionalInvoiceLookup(signal, (requestSignal) =>
+            findRecentManualReceiptCandidates(missing, query, results, (pc) =>
+              candidates(pc, requestSignal),
+            ),
+          )
+        : [];
+      return rankInvoiceCandidates(
+        [
+          ...results,
+          ...extra.filter((item) => item.receivable && item.drugMasterId),
+        ],
+        history,
+        query,
       );
     },
     [stocks],

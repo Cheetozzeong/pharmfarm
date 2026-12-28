@@ -1097,7 +1097,7 @@ function InvoiceProductDialog({
   cancel: () => void;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
-  const [keyword, setKeyword] = useState(initial.trim());
+  const [keyword, setKeyword] = useState(initial.trim() || row.code || "");
   const [review, setReview] = useState<ProductChoice>();
   const { items, message } = useInvoiceProducts(keyword, search, row);
   useLayoutEffect(() => {
@@ -1171,7 +1171,7 @@ function InvoiceProductDialog({
           <input
             type="search"
             aria-label="상품명 검색"
-            placeholder="약품명 두 글자 이상"
+            placeholder="약품명 또는 보험코드"
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
@@ -1204,6 +1204,9 @@ function InvoiceProductDialog({
               >
                 <span>
                   <strong>{product.name}</strong>
+                  {candidate.recentlyReceived && (
+                    <b className="iv-recent">최근 입고</b>
+                  )}
                   <small>
                     {[
                       candidate.manufacturer,
@@ -1397,11 +1400,11 @@ function ManualLine({
             {!picked ? (
               <>
                 <label>
-                  상품명으로 검색
+                  상품명 또는 보험코드 검색
                   <input
                     type="search"
                     aria-label="약품 검색"
-                    placeholder="약품명으로 검색"
+                    placeholder="약품명 또는 보험코드"
                     autoComplete="off"
                     autoCorrect="off"
                     spellCheck={false}
@@ -1421,6 +1424,9 @@ function ManualLine({
                     >
                       <span>
                         <strong>{c.name}</strong>
+                        {c.recentlyReceived && (
+                          <b className="iv-recent">최근 입고</b>
+                        )}
                         <small>
                           {c.spec} {c.packageType} ·{" "}
                           <b>{c.productTotalQuantity}개입</b>

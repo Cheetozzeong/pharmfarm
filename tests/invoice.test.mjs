@@ -7,6 +7,8 @@ import {
   manualCodeStatus,
   invoiceGuide,
   invoiceProductChoice,
+  rankInvoiceCandidates,
+  invoiceSearchKeyword,
   invoiceFormLayout,
   invoiceMatchDetail,
   inferInvoiceColumns,
@@ -451,6 +453,70 @@ test("약품 검색은 기존 포장별 PC를 보험코드로 바꾸지 않고 �
   assert.equal(
     invoiceProductChoice(b, { ...item, name: "미확인 약품" }),
     undefined,
+  );
+});
+test("보험코드 검색은 입고한 포장만 최근 순서로 올리고 다른 포장은 기존 순서를 유지한다", async () => {
+  const insuranceCode = "641601960";
+  const packs = [
+    "8806416019634",
+    "8806416019610",
+    "8806416019627",
+    "8806416019641",
+  ].map((pc, i) => ({ pc, insuranceCode, name: "엘도스" + i }));
+  const qr = (i, date) => ({
+    ...packs[i],
+    receiptType: "QR",
+    receivedAt: date,
+  });
+  const history = [
+    qr(1, "2026-12-01"),
+    { ...qr(2, "2026-12-20"), pc: "0" + packs[2].pc },
+    qr(1, "2026-12-02"),
+    { ...qr(0, "2026-12-28"), receiptType: "MANUAL" },
+    { ...qr(3, "2026-12-25"), insuranceCode: "641601961" },
+  ];
+  const results = rankInvoiceCandidates(packs, history, "641-601-960");
+  assert.deepEqual(
+    results.map((c) => c.pc),
+    [2, 1, 0, 3].map((i) => packs[i].pc),
+  );
+  assert.deepEqual(
+    results.map((c) => !!c.recentlyReceived),
+    [true, true, false, false],
+  );
+  assert.equal(packs[1].recentlyReceived, undefined);
+  const names = await invoiceNames(
+    [insuranceCode],
+    async () => results,
+    new AbortController().signal,
+  );
+  assert.deepEqual(
+    names.get(insuranceCode),
+    results.map((r) => r.name),
+  );
+  assert.equal(invoiceSearchKeyword("641-601-960"), insuranceCode);
+  assert.equal(invoiceSearchKeyword(" 약품-10mg "), "약품-10mg");
+});
+test("보험코드를 정확히 검색하면 다른 코드의 입고 이력이 앞서지 않으며 이력이 없어도 검색할 수 있다", () => {
+  const pack = {
+    pc: "8806416019610",
+    insuranceCode: "641601960",
+    name: "엘도스",
+  };
+  const other = { ...pack, pc: "8806416019634", insuranceCode: "641601961" };
+  const history = [{ ...other, receiptType: "QR", receivedAt: "2026-12-28" }];
+  assert.deepEqual(
+    rankInvoiceCandidates([other, pack], history, pack.insuranceCode),
+    [pack, other],
+  );
+  assert.deepEqual(rankInvoiceCandidates([other, pack], [], "엘도스"), [
+    other,
+    pack,
+  ]);
+  assert.deepEqual(rankInvoiceCandidates([], history, "엘도스"), []);
+  assert.equal(
+    rankInvoiceCandidates([pack, other], history, "엘도스")[0].pc,
+    other.pc,
   );
 });
 test("출하증명서는 코드 없이 읽은 약품명과 가까운 이름만 선택지로 남긴다", async () => {

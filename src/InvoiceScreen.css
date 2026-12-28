@@ -475,6 +475,13 @@
 .iv-pack .iv-matched {
   color: #126348;
 }
+.iv-pack .iv-recent {
+  display: inline-block;
+  margin-left: 8px;
+  color: #1651a8;
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
 .iv-manual footer .iv-main {
   flex: 1.4;
 }

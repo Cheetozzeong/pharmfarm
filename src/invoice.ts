@@ -567,6 +567,60 @@ export function invoiceTotals(rows: InvoiceLine[]) {
 
 type InvoiceCandidate = { insuranceCode: string; pc: string; name: string };
 
+type ReceiptHistory = {
+  pc: string;
+  insuranceCode: string;
+  receiptType?: "QR" | "MANUAL";
+  receivedAt: string;
+};
+
+export function invoiceSearchKeyword(value: string) {
+  const digits = value.replace(/[\s-]/g, "");
+  return productCode.test(digits) ? normalizedCode(digits)! : value.trim();
+}
+
+// One insurance code can cover several packs. A receipt for one PC must
+// never promote every other pack carrying the same insurance code.
+export function rankInvoiceCandidates<T extends InvoiceCandidate>(
+  products: T[],
+  histories: ReceiptHistory[],
+  keyword: string,
+) {
+  const query = invoiceSearchKeyword(keyword);
+  const byInsurance = /^\d{9}$/.test(query);
+  const byPc = /^\d{13,14}$/.test(query);
+  const recent = histories
+    .filter((h) => h.receiptType === "QR" && h.pc)
+    .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
+    .map((h) => ({
+      pc: invoiceSearchKeyword(h.pc),
+      insurance: invoiceSearchKeyword(h.insuranceCode),
+    }));
+  return products
+    .map((product) => {
+      const pc = invoiceSearchKeyword(product.pc);
+      const insurance = invoiceSearchKeyword(product.insuranceCode);
+      const exact = byInsurance ? insurance === query : !byPc || pc === query;
+      const index =
+        exact && /^\d{13,14}$/.test(pc)
+          ? recent.findIndex(
+              (h) =>
+                h.pc === pc &&
+                (!h.insurance || !insurance || h.insurance === insurance),
+            )
+          : -1;
+      return {
+        product,
+        rank: index < 0 ? (exact ? recent.length : recent.length + 1) : index,
+        found: index >= 0,
+      };
+    })
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ product, found }) =>
+      found ? { ...product, recentlyReceived: true } : product,
+    );
+}
+
 // A printed PC refers to a specific pack. Keep that precision when correcting it.
 export function invoiceProductChoice(
   row: InvoiceLine,
