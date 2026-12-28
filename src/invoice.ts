@@ -239,6 +239,9 @@ function similarLot(a: string, b: string) {
   b = compactLot(b);
   if (!a || !b) return false;
   if (a === b) return true;
+  // Even short lots can have a single OCR zero/letter-O substitution.
+  if (a.length >= 3 && a.replace(/O/g, "0") === b.replace(/O/g, "0"))
+    return true;
   if (Math.min(a.length, b.length) < 4 || (/^\d+$/.test(a) && /^\d+$/.test(b)))
     return false;
   const fold = (s: string) =>

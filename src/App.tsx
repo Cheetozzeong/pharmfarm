@@ -5717,11 +5717,14 @@ function MobileApp({
         if (invoice.length) {
           const result = matchInvoice(invoice, receiptQueue, item);
           if (!result.auto) {
-            const title = result.review === "lot"
-              ? "제조번호가 달라요"
-              : result.review === "name"
-                ? "약품명이 달라요"
-                : result.error ?? "약품을 다시 확인해 주세요";
+            if (result.confirm && result.review === "lot") {
+              setInvoiceChoice(item);
+              setLastScanName("제조번호를 확인해 주세요");
+              return;
+            }
+            const title = result.review === "name"
+              ? "약품명이 달라요"
+              : result.error ?? "약품을 다시 확인해 주세요";
             const detail = result.error === "제조번호를 읽지 못했어요"
               ? "QR 전체가 보이도록 다시 촬영해 주세요."
               : "다른 상품을 촬영해 주세요.";

@@ -958,10 +958,17 @@ export function InvoiceChoice({
     const dialog = modal.current;
     if (!dialog) return;
     dialog.showModal();
+    // Keep the comparison visible and avoid confirming with a scanner's Enter key.
+    dialog.querySelector("h2")?.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
     return () => dialog.close();
   }, []);
   const { confirm, review } = matchInvoice(lines, queue, item);
   if (!confirm) return null;
+  const scannedLot = item.qr.lot.trim();
+  const zeroOrO = Array.from(confirm.lot).some((letter, i) =>
+    /^(0O|O0)$/i.test(letter + scannedLot[i]),
+  );
   return (
     <dialog
       ref={modal}
@@ -969,16 +976,37 @@ export function InvoiceChoice({
       className="invoice iv-dialog"
       onCancel={() => choose()}
     >
-      <h2>{review === "lot" ? "제조번호가 비슷해요" : "약품명이 비슷해요"}</h2>
-      <p>실물의 약품명과 함량, 제조번호를 확인해 주세요.</p>
-      <div className="iv-compare">
-        <small>명세서</small>
-        <strong>{comparison(confirm.name, item.drug.name)}</strong>
-        <span>제조번호 {comparison(confirm.lot, item.qr.lot)}</span>
-        <small>촬영한 QR</small>
-        <strong>{comparison(item.drug.name, confirm.name)}</strong>
-        <span>제조번호 {comparison(item.qr.lot, confirm.lot)}</span>
-      </div>
+      <h2 tabIndex={-1}>
+        {review === "lot" ? "제조번호가 비슷해요" : "약품명이 비슷해요"}
+      </h2>
+      {review === "lot" ? (
+        <>
+          <p>{item.drug.name}</p>
+          <div className="iv-compare iv-lots">
+            <small>명세서</small>
+            <strong>{comparison(confirm.lot, scannedLot)}</strong>
+            <small>촬영한 QR</small>
+            <strong>{comparison(scannedLot, confirm.lot)}</strong>
+          </div>
+          <p>
+            {zeroOrO
+              ? "숫자 0과 영문 O가 달라요. 포장에 적힌 제조번호를 확인해 주세요."
+              : "포장에 적힌 제조번호와 강조된 부분을 비교해 주세요."}
+          </p>
+        </>
+      ) : (
+        <>
+          <p>실물의 약품명과 함량, 제조번호를 확인해 주세요.</p>
+          <div className="iv-compare">
+            <small>명세서</small>
+            <strong>{comparison(confirm.name, item.drug.name)}</strong>
+            <span>제조번호 {comparison(confirm.lot, scannedLot)}</span>
+            <small>촬영한 QR</small>
+            <strong>{comparison(item.drug.name, confirm.name)}</strong>
+            <span>제조번호 {comparison(scannedLot, confirm.lot)}</span>
+          </div>
+        </>
+      )}
       <p>
         확인하면 QR에 기록된 정보로 담아요.
         {item.drug.boxPackage ? " 포장 단위도 확인해 주세요." : ""}

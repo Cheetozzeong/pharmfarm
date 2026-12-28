@@ -517,3 +517,22 @@ test("제조번호 열 재인식에서 건너뛴 줄을 유지하고 날짜와 �
   ].join("\n");
   assert.deepEqual(columnLots(tsv, 6, 64), ["26016", "", "26019A", "", "", ""]);
 });
+
+test("0과 O만 다른 제조번호는 확인 전까지 담지 않고 정확히 일치한 다른 행이 우선한다", () => {
+  for (const [ocr, qr] of [
+    ["A0B", "AOB"],
+    ["LEO24FMO", "LE024FM0"],
+    ["O007", "0007"],
+  ]) {
+    const row = { ...a, lot: ocr };
+    const item = scan({ ...a, lot: qr });
+    const result = matchInvoice([row], [], item);
+    assert.equal(result.review, "lot");
+    assert.equal(result.confirm.id, row.id);
+    assert.equal(result.auto, undefined);
+    assert.equal(item.qr.lot, qr);
+    const exact = { ...row, id: "exact", lot: qr };
+    assert.equal(matchInvoice([row, exact], [], item).auto.id, exact.id);
+    assert.ok(matchInvoice([row], [], scan({ ...b, lot: qr })).error);
+  }
+});

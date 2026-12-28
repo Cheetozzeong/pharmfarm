@@ -219,6 +219,28 @@
   overflow: auto;
   margin: auto;
 }
+.iv-dialog h2:focus {
+  outline: none;
+}
+@media (max-height: 740px) {
+  .iv-dialog {
+    max-height: 94svh;
+    padding: 16px;
+  }
+  .iv-dialog h2 {
+    font-size: var(--font-lg);
+    margin: 0 0 8px;
+  }
+  .iv-dialog p {
+    margin-bottom: 8px;
+  }
+  .iv-dialog .iv-compare {
+    margin: 4px 0 8px;
+  }
+  .iv-dialog .iv-wide {
+    margin-top: 4px;
+  }
+}
 .iv-dialog::backdrop {
   background: #0009;
 }
@@ -428,6 +450,12 @@
 .iv-compare span {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+.iv-lots strong {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-variant-numeric: slashed-zero;
+  font-size: var(--font-lg);
+  letter-spacing: 0.04em;
 }
 .iv-compare mark {
   color: #754711;
