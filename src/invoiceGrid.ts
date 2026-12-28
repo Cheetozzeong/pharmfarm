@@ -220,3 +220,15 @@ export async function findGrid(
     };
   }
 }
+
+// Estimate camera roll from long horizontal lines through the centre of the form.
+export function tableAngle(ctx: CanvasRenderingContext2D) {
+  const { width, height } = ctx.canvas;
+  const lines = rules(ctx, false, Math.floor(width / 4), Math.floor(width / 2))
+    .filter((line) => line.pos > height * 0.15 && line.pos < height * 0.56)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5);
+  if (lines.length < 2) return 0;
+  const slopes = lines.map((l) => l.slope).sort((a, b) => a - b);
+  return Math.atan(slopes[Math.floor(slopes.length / 2)]);
+}

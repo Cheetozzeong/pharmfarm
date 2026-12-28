@@ -16,8 +16,8 @@ import { ReceiptDraftList, useReceiptDraft } from "./ReceiptDrafts";
 import { groupReceiptScans, receiptDraftScope } from "./receiptWork";
 import type { ReceiptDraft } from "./receiptWork";
 import { findPriorReceipt, receiptSerialKey } from "./receiptSerial";
-import { InvoiceChoice, InvoiceScreen } from "./InvoiceScreen";
-import { invoiceGuide, matchInvoice, remainingInvoice, sortInvoice } from "./invoice";
+import { InvoiceChoice, InvoiceScreen, InvoiceMatchFeedback } from "./InvoiceScreen";
+import { invoiceGuide, matchInvoice, remainingInvoice } from "./invoice";
 import type { InvoiceLine } from "./invoice";
 import { useToast } from "./Toast";
 import { BoxReceiptQuantity } from "./BoxReceiptQuantity";
@@ -4668,6 +4668,12 @@ function MobileApp({
   const [manualDraft, setManualDraft] =
     useState<Extract<ReceiptDraft, { kind: "manual" }>>();
   const [invoice, setInvoice] = useState<InvoiceLine[]>([]);
+  const [invoiceHit, setInvoiceHit] = useState<string>();
+  useEffect(() => {
+    if (!invoiceHit) return;
+    const timer = window.setTimeout(() => setInvoiceHit(undefined), 1600);
+    return () => window.clearTimeout(timer);
+  }, [invoiceHit]);
   const [invoiceChoice, setInvoiceChoice] = useState<ReceiptQueueItem>();
   const invoiceStats = useMemo(
     () => invoiceGuide(invoice, receiptQueue),
@@ -5665,6 +5671,7 @@ function MobileApp({
         }
       };
 
+      setInvoiceHit(undefined);
       setLastScanName(key ? "입고 이력 확인 중…" : "약품 확인 중…");
       setScanNotice("약품 정보를 확인하고 있어요.");
       if (key) pendingSerials.current.add(key);
@@ -5709,9 +5716,10 @@ function MobileApp({
             return;
           }
           item.invoiceId = result.auto.id;
+          setInvoiceHit(item.id);
           setLastScanName({
             title: result.auto.name,
-            detail: `제조번호 ${qr.lot} 일치 · ${result.auto.found + 1}/${result.auto.count}개`,
+            detail: `제조번호 ${qr.lot} 일치 · 1개 담음`,
           });
           setScanNotice("명세서와 일치해 목록에 담았어요.");
         }
@@ -7001,7 +7009,7 @@ function MobileApp({
           onSaveDraft={saveAndLeave}
           onReview={() => setScreen("receiptReview")}
           onSave={(lines) => {
-            setInvoice(sortInvoice(lines));
+            setInvoice(lines);
             if (!lines.length)
               setReceiptQueue((current) =>
                 current.map(({ invoiceId, ...item }) => item),
@@ -7022,6 +7030,10 @@ function MobileApp({
         />
       )}
 
+      {invoiceHit && receiptQueue[0]?.id === invoiceHit &&
+        (screen === "scan" || screen === "receiptReview") && (
+          <InvoiceMatchFeedback key={invoiceHit} item={receiptQueue[0]} />
+        )}
       {screen === "scan" && invoiceChoice && (
         <InvoiceChoice
           item={invoiceChoice}
@@ -7034,6 +7046,8 @@ function MobileApp({
                 { ...invoiceChoice, invoiceId: row.id },
                 ...current,
               ]);
+              if (row.lot && row.lot === invoiceChoice.qr.lot.trim())
+                setInvoiceHit(invoiceChoice.id);
               setLastScanName(row.name);
               setScanNotice("직접 확인한 약품을 담았어요.");
               playScanSound();
@@ -7595,6 +7609,29 @@ function ScanScreen({
   const statusMenuButtonRef = useRef<HTMLButtonElement>(null);
   const manualBarcodeDisabled = !isReceipt || !selectedWholesaler;
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const outside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !statusMenuButtonRef.current?.parentElement?.contains(event.target)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuOpen(false);
+      statusMenuButtonRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menuOpen]);
+
   const dismissManualBarcode = useCallback(() => {
     setManualBarcodeOpen(false);
     setManualBarcodeValue("");
@@ -7650,38 +7687,43 @@ function ScanScreen({
         ) : (
           <strong className="dark-title">반품</strong>
         )}
-        <button
-          className="scan-order-button"
-          type="button"
-          onClick={onOrders}
-        >
-          <span className="scan-top-action-label">
-            <ClipboardList size={16} aria-hidden="true" />
-            주문관리
-          </span>
-        </button>
+        {isReceipt && (
+          <button
+            className="scan-queue-button"
+            type="button"
+            aria-label={`입고 확인 리스트 ${queueCount}건`}
+            onClick={onReview}
+          >
+            <span className="scan-top-action-label">
+              <ClipboardList size={16} aria-hidden="true" />
+              입고 목록
+              <b>{queueCount}</b>
+            </span>
+          </button>
+        )}
         <div className="scan-menu-wrap">
           <button
             ref={statusMenuButtonRef}
+            aria-label="메뉴"
             className="count-chip status-menu-btn"
             type="button"
             aria-expanded={menuOpen}
             aria-controls="scan-status-menu"
             onClick={() => setMenuOpen((current) => !current)}
           >
-            <span className="scan-top-action-label">
-              {isReceipt && queueCount > 0 ? (
-                <>
-                  <b>{queueCount}</b>
-                  <span>장</span>
-                </>
-              ) : (
-                <span>상태</span>
-              )}
-            </span>
+            <Menu size={24} aria-hidden="true" />
           </button>
           {menuOpen && (
             <div className="scan-dropdown" id="scan-status-menu">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOrders();
+                }}
+              >
+                주문관리
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -7699,16 +7741,6 @@ function ScanScreen({
                 }}
               >
                 간편 입고
-              </button>
-              <button
-                type="button"
-                disabled={!isReceipt || queueCount === 0}
-                onClick={() => {
-                  setMenuOpen(false);
-                  onReview();
-                }}
-              >
-                입고 확인 리스트
               </button>
               <button
                 type="button"
@@ -7787,6 +7819,7 @@ function ScanScreen({
             className={`iv-toggle ${invoiceStats.total ? "is-finding" : ""}`}
             onClick={onInvoice}
           >
+            <FileText size={17} aria-hidden="true" />
             {invoiceStats.total
               ? `명세서 ${invoiceStats.found}/${invoiceStats.total}`
               : "명세서 찾기"}
@@ -7858,9 +7891,10 @@ function ScanScreen({
             <strong>{invoiceStats.target.name}</strong>
             <span>
               {invoiceStats.target.lot
-                ? `제조번호 ${invoiceStats.target.lot}`
+                ? `제조번호 ${invoiceStats.openLots.map((r) => r.lot).join(" / ")}`
                 : "제조번호 없음 · 약품 직접 확인"}{" "}
-              · {invoiceStats.target.found}/{invoiceStats.target.count}개
+              · {invoiceStats.groupFound}/
+              {invoiceStats.groupCount}개
             </span>
           </div>
         ) : (
@@ -7933,7 +7967,7 @@ function ScanScreen({
           {isReceipt && invoiceStats.target ? (
             <div className="receipt-actions iv-actions">
               <button type="button" className="scan-draft-button" onClick={onSaveDraft}>임시 저장</button>
-              <button type="button" className="scan-draft-button" onClick={onDefer}>임의 약품으로 처리</button>
+              <button type="button" className="scan-draft-button" onClick={onDefer}>{invoiceStats.openLots.length > 1 ? `${invoiceStats.target.lot} 임의 처리` : "임의 약품으로 처리"}</button>
             </div>
           ) : isReceipt && queueCount > 0 && (
             <div className="receipt-actions">

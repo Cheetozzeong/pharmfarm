@@ -15934,7 +15934,7 @@ body:has(.cms-shell) {
   display: none;
 }
 
-.scan-order-button {
+.scan-queue-button {
   display: inline-flex;
   min-width: 44px;
   min-height: 44px;
@@ -15984,9 +15984,49 @@ body:has(.cms-shell) {
   backdrop-filter: none;
 }
 
-.scan-top .status-menu-btn b {
+.scan-queue-button .scan-top-action-label {
+  min-height: 36px;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  font-size: var(--font-sm);
+}
+
+.scan-queue-button b {
+  min-width: 24px;
+  padding: 4px 6px;
+  background: #dfedff;
+  color: #09458c;
   font-size: var(--font-xs);
+  border-radius: 999px;
   font-variant-numeric: tabular-nums;
+}
+
+.scan-top .status-menu-btn[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.scan-top .scan-dropdown {
+  width: min(13rem, 100vw - 32px);
+  max-height: calc(100svh - 100px - var(--safe-top));
+  overflow-y: auto;
+  background: #191d21;
+  word-break: keep-all;
+}
+
+.scan-top .scan-dropdown button,
+.scan-top .scan-toggle-row {
+  min-height: 44px;
+  font-size: var(--font-sm);
+}
+
+@media (max-width: 360px) {
+  .scan-top {
+    gap: 4px;
+    padding-inline: 12px;
+  }
+  .scan-queue-button svg {
+    display: none;
+  }
 }
 
 .scan-top > .glass-pill {
@@ -16028,7 +16068,7 @@ body:has(.cms-shell) {
 }
 
 .scan-top > .scan-menu-wrap,
-.scan-order-button {
+.scan-queue-button {
   flex-shrink: 0;
 }
 

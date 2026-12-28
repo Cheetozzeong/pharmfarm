@@ -126,17 +126,26 @@ export function parseInvoice(text: string) {
   return rows;
 }
 
+export function invoiceErrors(row: InvoiceLine, found = 0) {
+  const errors: Partial<Record<"name" | "count" | "code", string>> = {};
+  if (typeof row.name !== "string" || !row.name.trim())
+    errors.name = "약품명을 입력해 주세요.";
+  if (row.count < found)
+    errors.count = `이미 ${found}개를 담았어요. 수량을 ${found}개 이상 입력해 주세요.`;
+  else if (!Number.isInteger(row.count) || row.count < 1 || row.count > 9999)
+    errors.count = "수량을 1~9,999개로 입력해 주세요.";
+  if (row.code && (typeof row.code !== "string" || !productCode.test(row.code)))
+    errors.code =
+      "보험코드 9자리 또는 표준코드 13~14자리를 숫자로 입력하거나 비워 주세요.";
+  return errors;
+}
+
 export function validInvoiceLine(row: InvoiceLine) {
   return (
     typeof row?.id === "string" &&
     !!row.id &&
-    typeof row.name === "string" &&
-    !!row.name.trim() &&
     typeof row.lot === "string" &&
-    Number.isInteger(row.count) &&
-    row.count > 0 &&
-    row.count <= 9999 &&
-    (!row.code || (typeof row.code === "string" && productCode.test(row.code)))
+    Object.keys(invoiceErrors(row)).length === 0
   );
 }
 
@@ -160,20 +169,30 @@ export function remainingInvoice(
     .filter((line) => line.count > 0);
 }
 
-const korean = new Intl.Collator("ko-KR", {
-  numeric: true,
-  sensitivity: "base",
-});
-export function sortInvoice(lines: InvoiceLine[]) {
-  return [...lines].sort((a, b) =>
-    korean.compare(a.name.trim(), b.name.trim()),
-  );
+export function invoiceBatch<T extends InvoiceLine>(rows: T[], index: number) {
+  const target = rows[index];
+  if (!target) return [];
+  const sameProduct = (row: InvoiceLine) =>
+    !!target.code &&
+    normalizedCode(row.code) === normalizedCode(target.code) &&
+    compactName(row.name) === compactName(target.name) &&
+    !!target.lot &&
+    !!row.lot;
+  let first = index,
+    last = index;
+  while (first > 0 && sameProduct(rows[first - 1])) first--;
+  while (last + 1 < rows.length && sameProduct(rows[last + 1])) last++;
+  return rows.slice(first, last + 1);
 }
 
+// Keep source order, including on draft restore. Only consecutive rows
+// with the same product identity may be scanned in either lot order.
 export function invoiceGuide(lines: InvoiceLine[], queue: ReceiptQueueItem[]) {
-  const rows = invoiceProgress(sortInvoice(lines), queue);
+  const rows = invoiceProgress(lines, queue);
   const missing = rows.filter((r) => r.found < r.count);
   const target = missing.find((r) => !r.deferred);
+  const group = target ? invoiceBatch(rows, rows.indexOf(target)) : [];
+  const openLots = group.filter((r) => !r.deferred && r.found < r.count);
   const deferred = missing.filter((r) => r.deferred);
   const manual =
     !target &&
@@ -183,6 +202,10 @@ export function invoiceGuide(lines: InvoiceLine[], queue: ReceiptQueueItem[]) {
   return {
     rows,
     target,
+    group,
+    openLots,
+    groupCount: group.reduce((n, r) => n + r.count, 0),
+    groupFound: group.reduce((n, r) => n + r.found, 0),
     manual,
     nextManual: manual ? deferred[0] : undefined,
     total: rows.reduce((n, row) => n + row.count, 0),
@@ -280,9 +303,21 @@ export function matchInvoice(
   queue: ReceiptQueueItem[],
   item: ReceiptQueueItem,
 ) {
-  const { target } = invoiceGuide(lines, queue);
-  if (!target) return { error: "모든 품목을 확인했어요" };
+  const { target: first, group, openLots } = invoiceGuide(lines, queue);
+  if (!first) return { error: "모든 품목을 확인했어요" };
   const lot = item.qr.lot.trim();
+  const exact = openLots.find((r) => r.lot === lot);
+  if (!exact && lot && group.some((r) => r.lot === lot))
+    return {
+      error: "이 제조번호는 이미 수량을 채웠거나 임의 처리로 표시했어요",
+    };
+  const similar =
+    !exact && lot ? openLots.filter((r) => similarLot(r.lot, lot)) : [];
+  if (similar.length > 1)
+    return {
+      error: "비슷한 제조번호가 여러 개예요. 명세서의 제조번호를 확인해 주세요",
+    };
+  const target = exact ?? similar[0] ?? first;
   const code = normalizedCode(target.code);
   const exactCode = (value: string) =>
     value === item.qr.pc || value === item.drug.insuranceCode;

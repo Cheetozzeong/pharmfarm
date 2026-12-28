@@ -273,17 +273,38 @@ export async function readTable(
   // A blank code on a printed continuation line is not an OCR failure.
   // Require both name and code cells to be empty, then verify a distinct
   // lot and positive quantity below before copying the previous code.
-  if (lot && gaps.length >= 2) {
-    for (let i = rows.length - 1; i > 0; i--) {
-      const prev = rows[i - 1],
-        next = rows[i];
-      const diff = middle(next.band) - middle(prev.band);
-      if (!prev.code || Math.abs(diff / pitch - 2) > 0.22) continue;
-      const mid = Math.round(middle(prev.band) + diff / 2);
-      const [l, r] = code.bounds(mid),
-        [nl, nr] = name.bounds(mid);
-      if (blank(l, r, mid) && blank(nl, nr, mid + name.top - code.top)) {
-        rows.splice(i, 0, {
+  // Use the neighboring printed row pitch, including at the bottom of
+  // the table where a second batch has no following insurance code.
+  if (lot && right) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const prev = rows[i],
+        next = rows[i + 1];
+      if (!prev.code) continue;
+      const height = prev.band.bottom - prev.band.top;
+      const spacing =
+        pitch >= height * 1.5 && pitch < height * 3
+          ? pitch
+          : Math.max(cellHeight, Math.round(height * 2.25));
+      const diff = next ? middle(next.band) - middle(prev.band) : 0;
+      const steps = next ? Math.round(diff / spacing) : 0;
+      if (next && (steps < 2 || Math.abs(diff / spacing - steps) > 0.25))
+        continue;
+      const extra: Row[] = [];
+      for (let slot = 1; slot <= (next ? steps - 1 : 4); slot++) {
+        const mid = Math.round(
+          middle(prev.band) + slot * (next ? diff / steps : spacing),
+        );
+        if (mid >= h - 48) break;
+        const [l, r] = code.bounds(mid),
+          [nl, nr] = name.bounds(mid);
+        const [lotStart, lotEnd] = lot.bounds(mid);
+        if (
+          !blank(l, r, mid) ||
+          !blank(nl, nr, mid + name.top - code.top) ||
+          blank(lotStart, lotEnd, mid + 10)
+        )
+          break;
+        extra.push({
           code: prev.code,
           band: { top: mid - 14, bottom: mid + 14 },
           lot: "",
@@ -291,6 +312,7 @@ export async function readTable(
           continuation: true,
         });
       }
+      rows.splice(i + 1, 0, ...extra);
     }
   }
   for (const [i, row] of rows.entries()) {
@@ -338,8 +360,10 @@ export async function readTable(
       code.bounds(middle(row.band))[1] < w
     ) {
       const raw = await read("lot", row.band, true);
+
       if (
-        raw.length > row.lot.length ||
+        (raw.length > row.lot.length &&
+          !(row.continuation && /^[0-9]+[A-Z]$/.test(row.lot))) ||
         (raw.length === row.lot.length && !/^([A-Z]+)0/.test(row.lot))
       )
         row.lot = raw;

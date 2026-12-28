@@ -139,8 +139,7 @@
 .iv-edit .iv-row button {
   color: #506070;
 }
-.invoice input:not([hidden]),
-.invoice textarea {
+.invoice input:not([hidden]) {
   display: block;
   font-size: max(16px, var(--font-md));
   min-height: 44px;
@@ -152,9 +151,18 @@
   background: white;
   color: var(--ink);
 }
-.invoice textarea {
-  min-height: 100px;
-  margin-bottom: 8px;
+.invoice input[aria-invalid="true"] {
+  border-color: #bd2837;
+  scroll-margin-bottom: 64px;
+}
+.invoice input[aria-invalid="true"]:focus {
+  outline: 3px solid #bd283732;
+  outline-offset: 1px;
+}
+.invoice .iv-error {
+  color: #ac1f30;
+  font-weight: 600;
+  margin: 8px 0 0;
 }
 .invoice label {
   margin-top: 8px;
@@ -207,23 +215,43 @@
   background: #0009;
 }
 .iv-toggle {
-  color: white;
-  min-width: 0;
-  padding-inline: 8px;
-  flex-shrink: 0;
+  padding: 8px 12px;
+  flex: none;
+  border: 1px solid #83b8ff80;
+  background: #172c47;
+  border-radius: 999px;
+  color: #d8ebff;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .iv-toggle.is-finding {
-  color: #b5d7ff;
-  text-decoration: underline;
-  text-underline-offset: 5px;
+  color: #0a4589;
+  background: #dbeaff;
+}
+.iv-toggle:active {
+  background: #294971;
+  color: white;
 }
 .scan-code-mode-row:has(.iv-toggle) {
   gap: 8px;
-  padding-inline: 12px;
+  padding-inline: 16px;
 }
 .scan-code-mode-row:has(.iv-toggle) .scan-code-mode-switch {
+  flex: 1;
   min-width: 0;
   max-width: 210px;
+}
+@media (max-width: 360px) {
+  .scan-code-mode-row:has(.iv-toggle) {
+    padding-inline: 12px;
+  }
+  .iv-toggle {
+    padding: 8px;
+    gap: 4px;
+  }
+  .iv-toggle.is-finding svg {
+    display: none;
+  }
 }
 .iv-review {
   width: 100%;
@@ -398,4 +426,87 @@
   background: #ffedc5;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.iv-hit {
+  position: fixed;
+  inset: 53% 16px auto;
+  transform: translateY(-50%);
+  margin: auto;
+  width: fit-content;
+  max-width: min(400px, calc(100% - 32px));
+  z-index: 60;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #073e32f5;
+  color: white;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  box-shadow: 0 4px 16px #0002;
+  line-height: 1.4;
+}
+.iv-hit > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  color: #075241;
+  background: #a1f4d5;
+  border-radius: 50%;
+}
+.iv-hit strong {
+  display: block;
+  font-size: var(--font-md);
+}
+.iv-hit small {
+  display: block;
+  font-size: var(--font-sm);
+  color: #e0fff3;
+  margin-top: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .iv-hit {
+    animation: iv-hit-show 1600ms ease-out both;
+  }
+  .iv-hit svg {
+    stroke-dasharray: 36;
+    animation: iv-hit-tick 0.32s ease-out both;
+  }
+}
+@keyframes iv-hit-show {
+  0% {
+    opacity: 0;
+    transform: translateY(-42%) scale(0.96);
+  }
+  10%,
+  87% {
+    opacity: 1;
+    transform: translateY(-50%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-54%);
+  }
+}
+@keyframes iv-hit-tick {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.iv-batches {
+  margin-bottom: 12px;
+  padding: 12px;
+  background: #f5f7fa;
+  font-size: var(--font-sm);
+  border-radius: 8px;
+}
+.iv-batches small {
+  margin-top: 4px;
 }

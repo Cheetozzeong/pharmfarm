@@ -9,7 +9,7 @@ import {
   matchInvoice,
   parseInvoice,
   remainingInvoice,
-  sortInvoice,
+  invoiceErrors,
   validInvoiceLine,
 } from "../src/invoice.ts";
 import { loadReceiptDrafts, saveReceiptDraft } from "../src/receiptWork.ts";
@@ -67,13 +67,30 @@ test("different quantity and lot column orders are recognized", () => {
     [{ name: "나캡슐", lot: "LOT123", count: 1 }],
   );
 });
-test("only the current alphabetical item can receive a scan, even if a later lot matches", () => {
+test("guidance follows the printed order and keeps that order for deferred rows", () => {
   const rows = [c, b, a];
+  const current = invoiceGuide(rows, []);
   assert.deepEqual(
-    sortInvoice(rows).map((r) => r.id),
-    ["a", "b", "c"],
+    current.rows.map((r) => r.id),
+    ["c", "b", "a"],
   );
-  assert.equal(rows[0].id, "c");
+  assert.equal(current.target.id, "c");
+  assert.equal(invoiceGuide(rows, [scan(c)]).target.id, "b");
+  assert.equal(
+    invoiceGuide(
+      rows.map((r) => ({ ...r, deferred: true })),
+      [],
+    ).nextManual.id,
+    "c",
+  );
+  assert.deepEqual(
+    remainingInvoice(rows, [scan(b)]).map((r) => r.id),
+    ["c", "a"],
+  );
+  assert.ok(matchInvoice(rows, [], scan(a)).error);
+});
+test("only the current product can receive a scan", () => {
+  const rows = [a, b, c];
   assert.ok(matchInvoice(rows, [], scan(b)).error);
   assert.ok(matchInvoice(rows, [], scan({ ...b, lot: a.lot })).error);
   assert.equal(
@@ -314,7 +331,7 @@ test("similar lots require confirmation and preserve the scanned lot", () => {
   }
   const near = scan({ ...a, lot: "O007" });
   assert.ok(
-    matchInvoice([a, { ...a, id: "later", lot: "O007" }], [], near).error,
+    matchInvoice([a, b, { ...a, id: "later", lot: "O007" }], [], near).error,
   );
   near.drug.insuranceCode = "112345678";
   assert.ok(matchInvoice([a], [], near).error);
@@ -341,4 +358,41 @@ test("name suggestions tolerate spelling only, and cannot combine two uncertain 
       scan({ ...row, name: "테스드론정10mg", lot: "L0T123" }),
     ).error,
   );
+});
+
+test("adjacent split batches accept either lot, honoring per-lot counts", () => {
+  const first = { ...a, id: "first", count: 1, lot: "26016" };
+  const second = { ...first, id: "second", lot: "26019A" };
+  const rows = [first, second, b];
+  assert.equal(invoiceGuide(rows, []).openLots.length, 2);
+  assert.equal(matchInvoice(rows, [], scan(second)).auto.id, "second");
+  const queue = [scan(second)];
+  assert.equal(invoiceGuide(rows, queue).openLots.length, 1);
+  assert.ok(matchInvoice(rows, queue, scan(second)).error);
+  assert.equal(matchInvoice(rows, queue, scan(first)).auto.id, "first");
+  assert.equal(invoiceGuide(rows, [...queue, scan(first)]).target.id, b.id);
+  assert.ok(
+    matchInvoice([first, { ...second, code: "912345678" }], [], scan(second))
+      .error,
+  );
+  assert.ok(
+    matchInvoice([first, { ...second, deferred: true }], [], scan(second))
+      .error,
+  );
+  assert.ok(matchInvoice([first, b, second], [], scan(second)).error);
+});
+
+test("명세서 시작 전 각 입력란의 오류와 이미 담은 수량을 구분한다", () => {
+  assert.deepEqual(invoiceErrors(c), {});
+  assert.deepEqual(
+    Object.keys(invoiceErrors({ ...a, name: "  ", count: 0, code: "123" })),
+    ["name", "count", "code"],
+  );
+  assert.match(invoiceErrors(a, 3).count, /3개 이상/);
+  assert.deepEqual(invoiceErrors(a, 2), {});
+  assert.deepEqual(
+    invoiceErrors({ ...c, code: "8806416019610", count: 9999 }),
+    {},
+  );
+  assert.match(invoiceErrors({ ...c, count: 10000 }).count, /9,999/);
 });

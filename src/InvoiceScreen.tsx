@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   ArrowLeft,
   Camera,
@@ -11,12 +12,13 @@ import {
 } from "lucide-react";
 import {
   invoiceGuide,
+  invoiceBatch,
   invoiceTotals,
   invoiceNames,
   invoiceProgress,
   matchInvoice,
   parseInvoice,
-  validInvoiceLine,
+  invoiceErrors,
 } from "./invoice";
 import type { InvoiceLine } from "./invoice";
 import type { ManualReceiptCartItem, ReceiptQueueItem } from "./App";
@@ -62,7 +64,7 @@ export function InvoiceScreen({
   const manualStage = invoiceGuide(initial, queue).manual;
   const [editing, setEditing] = useState(!initial.length);
   const [selected, setSelected] = useState<Row>();
-  const [text, setText] = useState("");
+  const [showErrors, setShowErrors] = useState(false);
   const [preview, setPreview] = useState("");
   const [zoom, setZoom] = useState(false);
   const [info, setInfo] = useState("");
@@ -107,13 +109,35 @@ export function InvoiceScreen({
   useEffect(() => {
     body.current?.scrollTo(0, 0);
   }, [editing, selected]);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const scroller = body.current;
+    if (!editing || !viewport || !scroller) return;
+    // Safari can leave the bottom of the layout behind the software keyboard.
+    const fitKeyboard = () => {
+      const overlap =
+        viewport.scale === 1
+          ? Math.max(0, window.innerHeight - viewport.height)
+          : 0;
+      scroller.style.marginBottom = `${overlap}px`;
+      scroller
+        .querySelector('input[aria-invalid="true"]:focus')
+        ?.scrollIntoView({ block: "center" });
+    };
+    fitKeyboard();
+    viewport.addEventListener("resize", fitKeyboard);
+    return () => {
+      viewport.removeEventListener("resize", fitKeyboard);
+      scroller.style.marginBottom = "";
+    };
+  }, [editing]);
+
   const patch = (id: string, values: Partial<InvoiceLine>) =>
     setRows((old) =>
       old.map((row) => (row.id === id ? { ...row, ...values } : row)),
     );
   function importText(value: string) {
     const parsed = parseInvoice(value);
-    setText(parsed.length ? "" : value);
     if (!parsed.length) {
       setInfo(
         "품목을 구분하지 못했어요. 표를 가까이 찍거나 아래에서 직접 입력해 주세요.",
@@ -155,9 +179,14 @@ export function InvoiceScreen({
         if (!job.signal.aborted) importText(value);
         return;
       }
+      // Snapshot the capture before the OS can discard its temporary file.
+      const snapshot = new File([await file.arrayBuffer()], file.name, {
+        type: file.type,
+        lastModified: file.lastModified,
+      });
       const { readInvoice } = await import("./invoiceOcr");
       if (job.signal.aborted) return;
-      const lines = await readInvoice(file, job.signal, update, setPreview);
+      const lines = await readInvoice(snapshot, job.signal, update, setPreview);
       if (job.signal.aborted) return;
       if (!lines.length) {
         setInfo(
@@ -183,7 +212,7 @@ export function InvoiceScreen({
     } catch {
       if (!job.signal.aborted)
         setInfo(
-          "사진을 읽지 못했어요. 다시 촬영하거나 텍스트를 붙여 넣어 주세요.",
+          "사진을 읽지 못했어요. 다시 촬영하거나 사진·파일에서 선택해 주세요.",
         );
     } finally {
       window.clearTimeout(timeout);
@@ -243,13 +272,26 @@ export function InvoiceScreen({
       if (!job.signal.aborted) setChecking(false);
     }
   }
+  const errors = progress.map((row) => invoiceErrors(row, row.found));
+  const visibleErrors = errors.map((error, i) =>
+    showErrors
+      ? error
+      : progress[i].count < progress[i].found
+        ? { count: error.count }
+        : {},
+  );
   function finish() {
-    const invalid = rows.findIndex((row) => !validInvoiceLine(row));
-    if (invalid >= 0) {
-      setInfo(
-        `${invalid + 1}번째 약품의 이름, 수량(1~9,999)과 코드(선택)를 확인해 주세요.`,
+    if (errors.some((error) => Object.keys(error).length > 0)) {
+      // Keep focus in the tap handler so mobile Safari can open the keyboard.
+      flushSync(() => {
+        setShowErrors(true);
+        setInfo("");
+      });
+      const field = body.current?.querySelector<HTMLInputElement>(
+        'input[aria-invalid="true"]:not([readonly])',
       );
-      body.current?.scrollTo(0, 0);
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: "center" });
       return;
     }
     onSave(
@@ -308,8 +350,9 @@ export function InvoiceScreen({
               <>
                 <h2>품목 표를 촬영해 주세요</h2>
                 <p>
-                  품명·수량 제목부터 보험코드까지 표 전체가 보이게 찍어 주세요.
-                  사진은 이 기기에서 읽고, 보험코드로 팜팜 약품명을 조회해요.
+                  품명·수량 제목부터 보험코드까지 가로로 화면에 채워 찍어
+                  주세요. 사진은 이 기기에서 읽고, 보험코드로 팜팜 약품명을
+                  조회해요.
                 </p>
                 <input
                   hidden
@@ -318,8 +361,10 @@ export function InvoiceScreen({
                   accept="image/*"
                   capture="environment"
                   onChange={(e) => {
-                    void read(e.target.files?.[0]);
-                    e.target.value = "";
+                    const input = e.currentTarget;
+                    void read(input.files?.[0]).finally(() => {
+                      input.value = "";
+                    });
                   }}
                 />
                 <input
@@ -328,8 +373,10 @@ export function InvoiceScreen({
                   type="file"
                   accept="image/*,.heic,.heif,.tsv,.txt"
                   onChange={(e) => {
-                    void read(e.target.files?.[0]);
-                    e.target.value = "";
+                    const input = e.currentTarget;
+                    void read(input.files?.[0]).finally(() => {
+                      input.value = "";
+                    });
                   }}
                 />
                 <div className="iv-pair">
@@ -392,22 +439,6 @@ export function InvoiceScreen({
                     </div>
                   </details>
                 )}
-                <details open={text !== "" || undefined}>
-                  <summary>텍스트 붙여넣기</summary>
-                  <textarea
-                    aria-label="명세서 텍스트"
-                    placeholder={"약품명  제조번호  수량\n예시정10mg  A1234  2"}
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                  />
-                  <button
-                    className="iv-soft"
-                    disabled={active || checking || !text.trim()}
-                    onClick={() => importText(text)}
-                  >
-                    목록에 추가
-                  </button>
-                </details>
               </>
             )}
             {rows.length > 0 && (
@@ -429,8 +460,8 @@ export function InvoiceScreen({
                   )}
                 </div>
                 <p>
-                  약품명 가나다순으로 안내해요. 제조번호가 없으면 비워 두고
-                  약품을 직접 확인하세요.
+                  명세서 순서로 안내해요. 제조번호가 없으면 비워 두고 약품을
+                  직접 확인하세요.
                 </p>
               </>
             )}
@@ -461,23 +492,25 @@ export function InvoiceScreen({
                     </button>
                   )}
                 </div>
-                {sources.has(row.id) && !row.code && !row.name && (
-                  <small>
-                    보험코드를 읽지 못했어요. 원본에서 확인해 주세요.
-                  </small>
-                )}
-                {sources.get(row.id)?.continuation && (
-                  <small>
-                    윗줄과 같은 약품으로 읽었어요. 제조번호를 확인해 주세요.
-                  </small>
-                )}
-                {row.code && choices.has(row.code) && !row.name && (
-                  <small>
-                    {choices.get(row.code)!.length > 1
-                      ? "약품명을 선택하거나 입력해 주세요."
-                      : "코드와 일치하는 약품명을 확인해 주세요."}
-                  </small>
-                )}
+                {!showErrors &&
+                  sources.has(row.id) &&
+                  !row.code &&
+                  !row.name && (
+                    <small>
+                      보험코드를 읽지 못했어요. 원본에서 확인해 주세요.
+                    </small>
+                  )}
+                <BatchSummary rows={progress} index={i} />
+                {!showErrors &&
+                  row.code &&
+                  choices.has(row.code) &&
+                  !row.name && (
+                    <small>
+                      {choices.get(row.code)!.length > 1
+                        ? "약품명을 선택하거나 입력해 주세요."
+                        : "코드와 일치하는 약품명을 확인해 주세요."}
+                    </small>
+                  )}
                 {row.code &&
                   !row.found &&
                   (choices.get(row.code)?.length ?? 0) > 1 &&
@@ -488,11 +521,22 @@ export function InvoiceScreen({
                   ))}
                 <input
                   aria-label={`${i + 1}번 약품명`}
+                  aria-invalid={!!visibleErrors[i].name}
+                  aria-describedby={
+                    visibleErrors[i].name
+                      ? `iv-${row.id}-name-error`
+                      : undefined
+                  }
                   readOnly={!!row.found}
                   placeholder="약품명과 함량"
                   value={row.name}
                   onChange={(e) => patch(row.id, { name: e.target.value })}
                 />
+                {visibleErrors[i].name && (
+                  <p className="iv-error" id={`iv-${row.id}-name-error`}>
+                    {i + 1}번 · {visibleErrors[i].name}
+                  </p>
+                )}
                 {sources.get(row.id)?.lotImage && (
                   <div className="iv-lot-source">
                     <small>제조번호 원본</small>
@@ -519,6 +563,12 @@ export function InvoiceScreen({
                     <input
                       inputMode="numeric"
                       value={row.count || ""}
+                      aria-invalid={!!visibleErrors[i].count}
+                      aria-describedby={
+                        visibleErrors[i].count
+                          ? `iv-${row.id}-count-error`
+                          : undefined
+                      }
                       maxLength={4}
                       onChange={(e) =>
                         patch(row.id, {
@@ -528,6 +578,11 @@ export function InvoiceScreen({
                     />
                   </label>
                 </div>
+                {visibleErrors[i].count && (
+                  <p className="iv-error" id={`iv-${row.id}-count-error`}>
+                    {i + 1}번 · {visibleErrors[i].count}
+                  </p>
+                )}
                 <label>
                   보험코드 또는 표준코드
                   <input
@@ -536,6 +591,12 @@ export function InvoiceScreen({
                     maxLength={14}
                     placeholder="선택"
                     value={row.code ?? ""}
+                    aria-invalid={!!visibleErrors[i].code}
+                    aria-describedby={
+                      visibleErrors[i].code
+                        ? `iv-${row.id}-code-error`
+                        : undefined
+                    }
                     onChange={(e) =>
                       patch(row.id, {
                         code: e.target.value.trim(),
@@ -547,6 +608,11 @@ export function InvoiceScreen({
                     }
                   />
                 </label>
+                {visibleErrors[i].code && (
+                  <p className="iv-error" id={`iv-${row.id}-code-error`}>
+                    {i + 1}번 · {visibleErrors[i].code}
+                  </p>
+                )}
                 {sources.get(row.id)?.codeImage && !row.name && (
                   <div className="iv-lot-source">
                     <small>코드 원본</small>
@@ -555,9 +621,6 @@ export function InvoiceScreen({
                       src={sources.get(row.id)?.codeImage}
                     />
                   </div>
-                )}
-                {!!row.found && row.count < row.found && (
-                  <p role="alert">담은 수량보다 적게 입력할 수 없어요.</p>
                 )}
               </fieldset>
             ))}
@@ -587,7 +650,7 @@ export function InvoiceScreen({
             </h2>
             <div className="iv-row">
               <span>
-                {rows.length}품목 중 {rows.length - missing.length}품목 완료
+                {rows.length}행 중 {rows.length - missing.length}행 완료
               </span>
               <button onClick={() => setOnlyOpen(!onlyOpen)}>
                 {onlyOpen ? "모두 보기" : "남은 것만"}
@@ -595,8 +658,8 @@ export function InvoiceScreen({
             </div>
             <p>
               {guide.manual
-                ? "표시해 둔 약품을 가나다순으로 처리합니다. 실제 수령한 포장만 확인해 주세요."
-                : "가나다순으로 한 품목씩 스캔합니다. 임의 약품으로 표시한 수량은 QR 입고 후 처리해요."}
+                ? "표시해 둔 약품을 명세서 순서로 처리합니다. 실제 수령한 포장만 확인해 주세요."
+                : "명세서 순서로 스캔해요. 같은 약품에 제조번호가 여러 개면 어느 번호부터 찍어도 돼요."}
             </p>
             {(onlyOpen ? missing : progress).map((r) => {
               const next = guide.nextManual?.id === r.id;
@@ -679,12 +742,7 @@ export function InvoiceScreen({
           {editing ? (
             <button
               className="iv-main"
-              disabled={
-                active ||
-                checking ||
-                !rows.length ||
-                progress.some((r) => r.count < r.found)
-              }
+              disabled={active || checking || !rows.length}
               onClick={finish}
             >
               {manualStage ? "수정 완료" : "확인하고 찾기 시작"}
@@ -928,5 +986,41 @@ export function InvoiceChoice({
         담지 않고 계속 찾기
       </button>
     </dialog>
+  );
+}
+
+function BatchSummary({ rows, index }: { rows: Row[]; index: number }) {
+  const batch = invoiceBatch(rows, index);
+  if (batch.length < 2 || batch[0].id !== rows[index].id) return null;
+  return (
+    <div className="iv-batches">
+      <strong>
+        제조번호 {batch.length}개 ·{" "}
+        {batch.every((r) => r.count > 0)
+          ? `총 ${batch.reduce((n, r) => n + r.count, 0)}개`
+          : "수량 확인 필요"}
+      </strong>
+      <small>
+        {batch
+          .map((r) => r.lot + " " + (r.count ? r.count + "개" : "수량 미확인"))
+          .join(" · ")}
+      </small>
+    </div>
+  );
+}
+
+export function InvoiceMatchFeedback({ item }: { item: ReceiptQueueItem }) {
+  return (
+    <div className="iv-hit" role="status" aria-atomic="true">
+      <span aria-hidden="true">
+        <Check size={28} strokeWidth={3} />
+      </span>
+      <div>
+        <strong>제조번호 일치 · 1개 담았어요</strong>
+        <small>
+          {item.drug.name} · {item.qr.lot}
+        </small>
+      </div>
+    </div>
   );
 }
