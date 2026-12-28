@@ -117,6 +117,7 @@ function setup({
     setReceiptSummary: (value) => {
       state.summary = value;
     },
+    setInvoice: () => {},
     setReceiptQueue: (update) => {
       state.queue = update(state.queue);
     },

@@ -1,3 +1,4 @@
+import type { InvoiceLine } from "./invoice";
 import type {
   ManualReceiptCartItem,
   ReceiptQueueItem,
@@ -5,7 +6,7 @@ import type {
 } from "./App";
 
 export type ReceiptContent =
-  | { kind: "scan"; items: ReceiptQueueItem[] }
+  | { kind: "scan"; items: ReceiptQueueItem[]; invoice?: InvoiceLine[] }
   | { kind: "manual"; items: ManualReceiptCartItem[] };
 
 export type ReceiptDraft = ReceiptContent & {
@@ -33,7 +34,7 @@ function validDraft(draft: ReceiptDraft) {
     !draft.wholesaler.id ||
     typeof draft.wholesaler.name !== "string" ||
     !Array.isArray(draft.items) ||
-    !draft.items.length
+    (!draft.items.length && !(draft.kind === "scan" && draft.invoice?.length))
   )
     return false;
   if (draft.kind === "manual") {
@@ -51,6 +52,17 @@ function validDraft(draft: ReceiptDraft) {
   }
   return (
     draft.kind === "scan" &&
+    (!draft.invoice ||
+      (Array.isArray(draft.invoice) &&
+        draft.invoice.every(
+          (r) =>
+            typeof r?.id === "string" &&
+            typeof r.name === "string" &&
+            typeof r.lot === "string" &&
+            (!r.code || typeof r.code === "string") &&
+            Number.isInteger(r.count) &&
+            r.count > 0,
+        ))) &&
     draft.items.every(
       ({ id, qr, drug }) =>
         typeof id === "string" &&
@@ -93,7 +105,10 @@ export function saveReceiptDraft(
   draft: ReceiptDraft,
 ) {
   const key = scope + draft.id;
-  if (!draft.items.length) {
+  if (
+    !draft.items.length &&
+    !(draft.kind === "scan" && draft.invoice?.length)
+  ) {
     storage.removeItem(key);
     return;
   }

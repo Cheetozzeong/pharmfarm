@@ -1,0 +1,759 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Camera,
+  Check,
+  ChevronRight,
+  FileUp,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import {
+  invoiceGuide,
+  invoiceProgress,
+  matchInvoice,
+  parseInvoice,
+  validInvoiceLine,
+} from "./invoice";
+import type { InvoiceLine } from "./invoice";
+import type { ManualReceiptCartItem, ReceiptQueueItem } from "./App";
+import "./InvoiceScreen.css";
+
+type Candidate = ManualReceiptCartItem["candidate"];
+type Search = (keyword: string, signal: AbortSignal) => Promise<Candidate[]>;
+type Add = (
+  line: InvoiceLine,
+  candidate: Candidate,
+  quantity: number,
+) => Promise<void>;
+type Row = InvoiceLine & { found: number };
+
+function newLine(input: Omit<InvoiceLine, "id">): InvoiceLine {
+  return { ...input, id: crypto.randomUUID() };
+}
+
+export function InvoiceScreen({
+  initial,
+  queue,
+  wholesaler,
+  onClose,
+  onSave,
+  onSaveDraft,
+  onReview,
+  search,
+  add,
+}: {
+  initial: InvoiceLine[];
+  queue: ReceiptQueueItem[];
+  wholesaler: string;
+  onSaveDraft: () => void;
+  onClose: () => void;
+  onSave: (rows: InvoiceLine[]) => void;
+  onReview: () => void;
+  search: Search;
+  add: Add;
+}) {
+  const [rows, setRows] = useState(initial);
+  const manualStage = invoiceGuide(initial, queue).manual;
+  const [editing, setEditing] = useState(!initial.length);
+  const [selected, setSelected] = useState<Row>();
+  const [text, setText] = useState("");
+  const [preview, setPreview] = useState("");
+  const [zoom, setZoom] = useState(false);
+  const [info, setInfo] = useState("");
+  const [busy, setBusy] = useState<number | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [onlyOpen, setOnlyOpen] = useState(false);
+  const controller = useRef<AbortController>();
+  const photo = useRef<HTMLInputElement>(null);
+  const album = useRef<HTMLInputElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const guide = invoiceGuide(rows, queue);
+  const progress = editing ? invoiceProgress(rows, queue) : guide.rows;
+  const missing = progress.filter((row) => row.found < row.count);
+  const remaining = missing.reduce((n, r) => n + r.count - r.found, 0);
+  const active = busy !== null;
+  const [checking, setChecking] = useState(false);
+  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    body.current?.scrollTo(0, 0);
+  }, [editing, selected]);
+  const patch = (id: string, values: Partial<InvoiceLine>) =>
+    setRows((old) =>
+      old.map((row) => (row.id === id ? { ...row, ...values } : row)),
+    );
+  function importText(value: string) {
+    const parsed = parseInvoice(value);
+    setText(parsed.length ? "" : value);
+    if (!parsed.length) {
+      setInfo(
+        "품목을 구분하지 못했어요. 표를 가까이 찍거나 아래에서 직접 입력해 주세요.",
+      );
+      return;
+    }
+    const added = parsed.map(newLine);
+    setRows((old) => [...old, ...added]);
+    setInfo(
+      `${parsed.length}행을 읽었어요. 원본과 비교해 누락된 행과 숫자 0·영문 O를 확인해 주세요.`,
+    );
+    return added;
+  }
+  async function read(file?: File) {
+    if (!file) return;
+    const job = new AbortController();
+    controller.current = job;
+    const timeout = window.setTimeout(() => {
+      job.abort();
+      setBusy(null);
+      setInfo("인식 시간이 길어져 중단했어요. 표만 가까이 찍어 주세요.");
+    }, 60000);
+    job.signal.addEventListener("abort", () => window.clearTimeout(timeout), {
+      once: true,
+    });
+    setBusy(0);
+    setInfo("");
+    setPreview("");
+    setZoom(false);
+    try {
+      const value = /\.(txt|tsv)$/i.test(file.name)
+        ? await file.text()
+        : await (
+            await import("./invoiceOcr")
+          ).readInvoice(
+            file,
+            job.signal,
+            (n) => {
+              if (!job.signal.aborted) setBusy(n);
+            },
+            setPreview,
+          );
+      if (!job.signal.aborted) {
+        const added = importText(value);
+        if (
+          added?.some((row) => row.code) &&
+          !/\.(txt|tsv)$/i.test(file.name)
+        ) {
+          void fillNames(added);
+        }
+      }
+    } catch {
+      if (!job.signal.aborted)
+        setInfo(
+          "사진을 읽지 못했어요. 다시 촬영하거나 텍스트를 붙여 넣어 주세요.",
+        );
+    } finally {
+      window.clearTimeout(timeout);
+      if (!job.signal.aborted) setBusy(null);
+    }
+  }
+  async function fillNames(targets = rows) {
+    const job = new AbortController();
+    controller.current = job;
+    setChecking(true);
+    const timeout = window.setTimeout(() => job.abort(), 30000);
+    let found = 0;
+    try {
+      for (const row of targets) {
+        if (!row.code || queue.some((item) => item.invoiceId === row.id))
+          continue;
+        const list = (await search(row.code, job.signal)).filter(
+          (c) => c.insuranceCode === row.code || c.pc === row.code,
+        );
+        const names = [...new Set(list.map((c) => c.name))];
+        if (names.length === 1 && names[0]) {
+          patch(row.id, { name: names[0] });
+          found++;
+        }
+      }
+      setInfo(
+        `${targets.length}행 중 ${found}행의 약품명을 코드로 확인했어요. 사진과 대조해 약품명·수량·제조번호(0과 O)를 확인해 주세요.`,
+      );
+    } catch {
+      setInfo("약품명 조회가 중단됐어요. 이름을 직접 확인해 주세요.");
+    } finally {
+      window.clearTimeout(timeout);
+      setChecking(false);
+    }
+  }
+  function finish() {
+    const invalid = rows.findIndex((row) => !validInvoiceLine(row));
+    if (invalid >= 0) {
+      setInfo(
+        `${invalid + 1}번째 약품의 이름, 수량(1~9,999)과 코드(선택)를 확인해 주세요.`,
+      );
+      body.current?.scrollTo(0, 0);
+      return;
+    }
+    onSave(
+      rows.map((row) => ({
+        ...row,
+        name: row.name.trim(),
+        lot: row.lot.trim(),
+        code: row.code?.trim(),
+      })),
+    );
+  }
+  if (selected)
+    return (
+      <ManualLine
+        row={selected}
+        search={search}
+        add={add}
+        back={() => setSelected(undefined)}
+      />
+    );
+  return (
+    <section className="invoice">
+      <header>
+        <button
+          aria-label="뒤로"
+          onClick={() => {
+            if (editing && rows !== initial) setLeaving(true);
+            else onClose();
+          }}
+        >
+          <ArrowLeft size={22} />
+        </button>
+        <h1>
+          {editing
+            ? "명세서 입력"
+            : guide.manual
+              ? "임의 약품 입고"
+              : "명세서로 찾기"}
+        </h1>
+        {!editing && (
+          <button
+            onClick={() => {
+              setEditing(true);
+              setInfo("");
+            }}
+          >
+            수정
+          </button>
+        )}
+      </header>
+      <div className="iv-body" ref={body}>
+        <small>{wholesaler}</small>
+        {editing ? (
+          <>
+            {!manualStage && (
+              <>
+                <h2>품목 표를 촬영해 주세요</h2>
+                <p>
+                  보험코드와 제조번호가 모두 보이게 가로로 찍어 주세요. 사진은
+                  이 기기에서 읽고, 보험코드로 팜팜 약품명을 조회해요.
+                </p>
+                <input
+                  hidden
+                  ref={photo}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => {
+                    void read(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+                <input
+                  hidden
+                  ref={album}
+                  type="file"
+                  accept="image/*,.heic,.heif,.tsv,.txt"
+                  onChange={(e) => {
+                    void read(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+                <div className="iv-pair">
+                  <button
+                    disabled={active || checking}
+                    className="iv-soft"
+                    onClick={() => photo.current?.click()}
+                  >
+                    <Camera size={19} />
+                    촬영
+                  </button>
+                  <button
+                    disabled={active || checking}
+                    className="iv-soft"
+                    onClick={() => album.current?.click()}
+                  >
+                    <FileUp size={18} />
+                    사진·파일
+                  </button>
+                </div>
+                {active && (
+                  <div className="iv-row" role="status">
+                    {" "}
+                    {busy ? `명세서 읽는 중 ${busy}%` : "사진 준비 중…"}
+                    <button
+                      onClick={() => {
+                        controller.current?.abort();
+                        setBusy(null);
+                      }}
+                    >
+                      중단
+                    </button>
+                  </div>
+                )}
+                {preview && (
+                  <details>
+                    <summary>최근 촬영 원본 확인</summary>
+                    <div className="iv-original">
+                      <button
+                        type="button"
+                        aria-label={zoom ? "사진 축소" : "사진 확대"}
+                        aria-pressed={zoom}
+                        onClick={() => setZoom(!zoom)}
+                      >
+                        <img src={preview} alt="촬영한 거래명세서" />
+                      </button>
+                    </div>
+                  </details>
+                )}
+                <details open={text !== "" || undefined}>
+                  <summary>텍스트 붙여넣기</summary>
+                  <textarea
+                    aria-label="명세서 텍스트"
+                    placeholder={"약품명  제조번호  수량\n예시정10mg  A1234  2"}
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                  />
+                  <button
+                    className="iv-soft"
+                    disabled={active || checking || !text.trim()}
+                    onClick={() => importText(text)}
+                  >
+                    목록에 추가
+                  </button>
+                </details>
+              </>
+            )}
+            {rows.length > 0 && (
+              <>
+                <div className="iv-row">
+                  <strong>품목 {rows.length}개</strong>
+                  {rows.some((r) => r.code) && (
+                    <button
+                      disabled={checking || active}
+                      onClick={() => void fillNames()}
+                    >
+                      {checking ? "조회 중…" : "보험코드로 이름 채우기"}
+                    </button>
+                  )}
+                </div>
+                <p>
+                  약품명 가나다순으로 안내해요. 제조번호가 없으면 비워 두고
+                  약품을 직접 확인하세요.
+                </p>
+              </>
+            )}
+            {info && (
+              <p className="iv-message" role="status">
+                {info}
+              </p>
+            )}
+            {progress.map((row, i) => (
+              <fieldset
+                key={row.id}
+                id={"iv-" + row.id}
+                disabled={checking || active}
+                className="iv-edit"
+              >
+                <div className="iv-row">
+                  <b>
+                    {i + 1}번 {row.found > 0 ? ` · ${row.found}개 담김` : ""}
+                  </b>
+                  {!manualStage && !row.found && (
+                    <button
+                      aria-label={`${i + 1}번 삭제`}
+                      onClick={() =>
+                        setRows((list) => list.filter((r) => r.id !== row.id))
+                      }
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  )}
+                </div>
+                <input
+                  aria-label={`${i + 1}번 약품명`}
+                  readOnly={!!row.found}
+                  placeholder="약품명과 함량"
+                  value={row.name}
+                  onChange={(e) => patch(row.id, { name: e.target.value })}
+                />
+                <div className="iv-fields">
+                  <label>
+                    제조번호
+                    <input
+                      readOnly={!!row.found}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      placeholder="없음"
+                      value={row.lot}
+                      onChange={(e) => patch(row.id, { lot: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    수량
+                    <input
+                      inputMode="numeric"
+                      value={row.count || ""}
+                      maxLength={4}
+                      onChange={(e) =>
+                        patch(row.id, {
+                          count: Number(e.target.value.replace(/\D/g, "")),
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+                <label>
+                  보험코드 또는 표준코드
+                  <input
+                    readOnly={!!row.found}
+                    inputMode="numeric"
+                    maxLength={14}
+                    placeholder="선택"
+                    value={row.code ?? ""}
+                    onChange={(e) =>
+                      patch(row.id, { code: e.target.value.trim() })
+                    }
+                  />
+                </label>
+                {!!row.found && row.count < row.found && (
+                  <p role="alert">담은 수량보다 적게 입력할 수 없어요.</p>
+                )}
+              </fieldset>
+            ))}
+            {!manualStage && (
+              <button
+                className="iv-wide"
+                disabled={active || checking}
+                onClick={() => {
+                  setRows((list) => [
+                    ...list,
+                    newLine({ name: "", lot: "", count: 1 }),
+                  ]);
+                  requestAnimationFrame(() =>
+                    body.current?.scrollTo(0, body.current.scrollHeight),
+                  );
+                }}
+              >
+                <Plus size={18} />
+                품목 직접 추가
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <h2>
+              {remaining ? `남은 수량 ${remaining}개` : "모든 품목을 담았어요"}
+            </h2>
+            <div className="iv-row">
+              <span>
+                {rows.length}품목 중 {rows.length - missing.length}품목 완료
+              </span>
+              <button onClick={() => setOnlyOpen(!onlyOpen)}>
+                {onlyOpen ? "모두 보기" : "남은 것만"}
+              </button>
+            </div>
+            <p>
+              {guide.manual
+                ? "표시해 둔 약품을 가나다순으로 처리합니다. 실제 수령한 포장만 확인해 주세요."
+                : "가나다순으로 한 품목씩 스캔합니다. 임의 약품으로 표시한 수량은 QR 입고 후 처리해요."}
+            </p>
+            {(onlyOpen ? missing : progress).map((r) => {
+              const next = guide.nextManual?.id === r.id;
+              const undo = !guide.manual && r.deferred && r.count > r.found;
+              const done = r.count === r.found;
+              return (
+                <button
+                  className="iv-item"
+                  aria-current={guide.target?.id === r.id ? "step" : undefined}
+                  disabled={!next && !undo}
+                  key={r.id}
+                  onClick={() => {
+                    if (next) setSelected(r);
+                    else if (undo)
+                      onSave(
+                        rows.map((line) =>
+                          line.id === r.id
+                            ? { ...line, deferred: false }
+                            : line,
+                        ),
+                      );
+                  }}
+                >
+                  <span>
+                    <strong>{r.name}</strong>
+                    <small>
+                      {r.lot
+                        ? `제조번호 ${r.lot}`
+                        : "제조번호 없음 · 직접 확인"}
+                      {r.code ? ` · ${r.code}` : ""}
+                    </small>
+                    {undo && <small>✓ 임의 처리 예정 · 체크 해제</small>}
+                    {next && <small>약품과 수량 확인하기</small>}
+                    {guide.target?.id === r.id && <small>현재 찾는 약품</small>}
+                  </span>
+                  <b>
+                    {r.found}/{r.count}
+                  </b>
+                  {done ? (
+                    <Check size={17} />
+                  ) : next ? (
+                    <ChevronRight size={17} />
+                  ) : null}
+                </button>
+              );
+            })}
+            {guide.manual && !queue.length && (
+              <button
+                className="iv-wide"
+                onClick={() => onSave(rows.map(({ deferred, ...row }) => row))}
+              >
+                체크 해제하고 QR 다시 찾기
+              </button>
+            )}
+            {!guide.manual && (
+              <button className="iv-wide" onClick={() => setLeaving(true)}>
+                명세서 모드 종료
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      {leaving ? (
+        <footer>
+          <p>
+            {editing
+              ? "수정한 내용을 버릴까요?"
+              : "담은 약품은 유지하고 명세서 목록을 닫을까요?"}
+          </p>
+          <div className="iv-pair">
+            <button onClick={() => setLeaving(false)}>취소</button>
+            <button onClick={() => (editing ? onClose() : onSave([]))}>
+              {editing ? "수정 취소" : "모드 종료"}
+            </button>
+          </div>
+        </footer>
+      ) : (
+        <footer>
+          {!editing && <button onClick={onSaveDraft}>임시 저장</button>}
+          {editing ? (
+            <button
+              className="iv-main"
+              disabled={
+                active ||
+                checking ||
+                !rows.length ||
+                progress.some((r) => r.count < r.found)
+              }
+              onClick={finish}
+            >
+              {manualStage ? "수정 완료" : "확인하고 찾기 시작"}
+            </button>
+          ) : guide.nextManual ? (
+            <button
+              className="iv-main"
+              onClick={() => setSelected(guide.nextManual)}
+            >
+              다음 약품 확인
+            </button>
+          ) : guide.target ? (
+            <button className="iv-main" onClick={onClose}>
+              스캔으로 돌아가기
+            </button>
+          ) : (
+            <button className="iv-main" onClick={onReview}>
+              {guide.manual ? "임의 입고 목록 확인" : "QR 입고 목록 확인"}
+            </button>
+          )}
+        </footer>
+      )}
+    </section>
+  );
+}
+
+function ManualLine({
+  row,
+  search,
+  add,
+  back,
+}: {
+  row: Row;
+  search: Search;
+  add: Add;
+  back: () => void;
+}) {
+  const [keyword, setKeyword] = useState(row.code || row.name);
+  const [count, setCount] = useState(row.count - row.found);
+  const [items, setItems] = useState<Candidate[]>([]);
+  const [picked, setPicked] = useState<Candidate>();
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setPicked(undefined);
+    setItems([]);
+    setMessage("");
+    if (keyword.trim().length < 2) return;
+    const timer = setTimeout(async () => {
+      setMessage("약품 검색 중…");
+      try {
+        const result = await search(keyword.trim(), controller.signal);
+        if (!controller.signal.aborted) {
+          setItems(result.filter((c) => c.pc));
+          setMessage(
+            result.some((c) => c.pc)
+              ? ""
+              : "약품명 또는 포장 표준코드로 다시 검색해 주세요. 등록된 제품 코드가 있어야 입고할 수 있어요.",
+          );
+        }
+      } catch {
+        if (!controller.signal.aborted)
+          setMessage("검색하지 못했어요. 검색어를 다시 입력해 주세요.");
+      }
+    }, 300);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [search, keyword]);
+  const max = row.count - row.found;
+  async function submit() {
+    if (!picked || busy || count < 1 || count > max) return;
+    setBusy(true);
+    try {
+      await add(row, picked, count);
+      back();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "다시 시도해 주세요.");
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="invoice">
+      <header>
+        <button aria-label="뒤로" disabled={busy} onClick={back}>
+          <ArrowLeft size={22} />
+        </button>
+        <h1>{row.lot ? "수기·임의 약품 처리" : "제조번호 없이 입고"}</h1>
+      </header>
+      <div className="iv-body">
+        <h2>{row.name}</h2>
+        <p>
+          {row.lot ? "제조번호 " + row.lot : "제조번호 없음"} · 남은 수량 {max}
+          개
+        </p>
+        <p className="iv-message">
+          일련번호를 확인할 수 없어 중복 입고를 검사할 수 없어요. 입고 이력과
+          실제 수령 수량을 먼저 확인하세요.
+        </p>
+        <h3>1. 약품과 포장 단위 선택</h3>
+        <p>
+          보험코드가 없는 약은 등록된 제품을 골라 임의 약품으로 관리할 수
+          있어요.
+        </p>
+        <input
+          aria-label="약품 검색"
+          value={keyword}
+          disabled={busy}
+          onChange={(e) => setKeyword(e.target.value)}
+        />
+        {items.map((c) => (
+          <button
+            key={c.id}
+            disabled={busy}
+            aria-pressed={picked === c}
+            className="iv-item"
+            onClick={() => {
+              setPicked(c);
+              setMessage("");
+            }}
+          >
+            <span>
+              <strong>{c.name}</strong>
+              <small>
+                {c.pc} · {c.insuranceCode || "보험코드 없음"}
+                <br />
+                {c.spec} {c.packageType} · {c.productTotalQuantity}개입
+              </small>
+            </span>
+            {picked === c && <Check size={20} />}
+          </button>
+        ))}
+        {picked && (
+          <>
+            <h3>2. 받은 포장 수량 확인</h3>
+            <input
+              aria-label="받은 포장 수량"
+              inputMode="numeric"
+              value={count || ""}
+              onChange={(e) =>
+                setCount(Number(e.target.value.replace(/\D/g, "")))
+              }
+            />
+            {(!count || count > max) && <p>1~{max}개 사이로 입력하세요.</p>}
+          </>
+        )}
+        {message && <p role="status">{message}</p>}
+      </div>
+      <footer>
+        <button
+          className="iv-main"
+          disabled={busy || !picked || !count || count > max}
+          onClick={() => void submit()}
+        >
+          {busy ? "조회 중…" : `확인한 ${count}개 담기`}
+        </button>
+      </footer>
+    </section>
+  );
+}
+
+export function InvoiceChoice({
+  queue,
+  lines,
+  item,
+  choose,
+}: {
+  queue: ReceiptQueueItem[];
+  lines: InvoiceLine[];
+  item: ReceiptQueueItem;
+  choose: (line?: InvoiceLine) => void;
+}) {
+  const modal = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = modal.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  const { confirm } = matchInvoice(lines, queue, item);
+  if (!confirm) return null;
+  return (
+    <dialog
+      ref={modal}
+      aria-label="명세서 품목 확인"
+      className="invoice iv-dialog"
+      onCancel={() => choose()}
+    >
+      <h2>{confirm.lot ? "포장 단위 확인" : "제조번호 없이 직접 확인"}</h2>
+      <p>
+        명세서 · {confirm.name} {confirm.code}
+      </p>
+      <h3>촬영한 약품 · {item.drug.name}</h3>
+      <p>
+        {item.drug.insuranceCode} · {item.drug.productTotalQuantity}개입
+      </p>
+      <p>약품명과 함량, 포장 단위가 모두 맞는지 확인해 주세요.</p>
+      <button className="iv-main" onClick={() => choose(confirm)}>
+        확인하고 1개 담기
+      </button>
+      <button className="iv-wide" onClick={() => choose()}>
+        담지 않고 계속 찾기
+      </button>
+    </dialog>
+  );
+}

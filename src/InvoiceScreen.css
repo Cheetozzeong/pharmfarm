@@ -1,0 +1,333 @@
+.invoice {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  color: var(--ink);
+  font-size: var(--font-md);
+  line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.invoice header,
+.iv-row,
+.invoice .iv-item,
+.iv-pair,
+.invoice footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.invoice header {
+  padding: 8px 16px;
+}
+.invoice h1,
+.invoice h2,
+.invoice h3,
+.invoice p {
+  margin: 0;
+}
+.invoice h1 {
+  flex: 1;
+  font-size: var(--font-lg);
+}
+.invoice h2 {
+  font-size: var(--font-xl);
+  margin: 8px 0 12px;
+  line-height: 1.3;
+}
+.invoice h3 {
+  font-size: var(--font-md);
+  margin: 24px 0 8px;
+}
+.invoice p,
+.invoice small,
+.invoice label {
+  display: block;
+  font-size: var(--font-sm);
+  color: #4d5a68;
+}
+.invoice p {
+  margin: 0 0 16px;
+}
+.invoice .iv-message {
+  padding: 12px;
+  background: #fff6e5;
+  color: #754711;
+  border-radius: 10px;
+  margin: 12px 0;
+}
+.invoice button,
+.invoice summary,
+.iv-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 680;
+  min-width: 44px;
+  min-height: 44px;
+  color: #1352be;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+.invoice summary {
+  justify-content: start;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.invoice button:disabled {
+  color: #687582;
+  cursor: default;
+}
+.invoice .iv-main,
+.invoice .iv-soft {
+  border-radius: 12px;
+  background: var(--blue-soft);
+  padding: 12px;
+  flex: 1;
+  min-width: 0;
+}
+.invoice .iv-main {
+  background: var(--blue);
+  color: white;
+  font-size: var(--font-md);
+  min-height: 50px;
+}
+.invoice .iv-main:disabled {
+  color: #536170;
+  background: #edf0f4;
+}
+.invoice .iv-wide {
+  width: 100%;
+  margin-top: 16px;
+}
+.iv-body {
+  overflow: auto;
+  flex: 1;
+  padding: 12px 20px 24px;
+  overscroll-behavior: contain;
+}
+.invoice footer {
+  border-top: 1px solid var(--line);
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  flex-wrap: wrap;
+  background: white;
+}
+.invoice footer p,
+.invoice footer .iv-pair {
+  width: 100%;
+  margin: 0;
+  justify-content: space-around;
+}
+.iv-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.iv-edit {
+  border: 0;
+  border-top: 1px solid #dfe6ed;
+  padding: 8px 0 16px;
+  margin: 0;
+  min-inline-size: 0;
+}
+.iv-edit .iv-row {
+  font-size: var(--font-sm);
+  min-height: 44px;
+}
+.iv-edit .iv-row button {
+  color: #506070;
+}
+.invoice input:not([hidden]),
+.invoice textarea {
+  display: block;
+  font-size: max(16px, var(--font-md));
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #cdd6e0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: white;
+  color: var(--ink);
+}
+.invoice textarea {
+  min-height: 100px;
+  margin-bottom: 8px;
+}
+.invoice label {
+  margin-top: 8px;
+}
+.invoice label input {
+  margin-top: 4px;
+}
+.iv-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26%;
+  gap: 12px;
+}
+.invoice .iv-item {
+  width: 100%;
+  text-align: left;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  font-size: var(--font-md);
+  color: var(--ink);
+}
+.iv-item span {
+  flex: 1;
+  min-width: 0;
+}
+.iv-item small {
+  font-weight: 480;
+  margin-top: 4px;
+}
+.iv-item b {
+  font-size: var(--font-sm);
+}
+.invoice button[aria-pressed="true"] {
+  color: #004cca;
+  background: var(--blue-soft);
+}
+.iv-dialog:not([open]) {
+  display: none;
+}
+.iv-dialog {
+  padding: 20px;
+  border: 0;
+  border-radius: 20px;
+  width: min(390px, calc(100% - 32px));
+  max-height: 82svh;
+  overflow: auto;
+  margin: auto;
+}
+.iv-dialog::backdrop {
+  background: #0009;
+}
+.iv-toggle {
+  color: white;
+  min-width: 0;
+  padding-inline: 8px;
+  flex-shrink: 0;
+}
+.iv-toggle.is-finding {
+  color: #b5d7ff;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.scan-code-mode-row:has(.iv-toggle) {
+  gap: 8px;
+  padding-inline: 12px;
+}
+.scan-code-mode-row:has(.iv-toggle) .scan-code-mode-switch {
+  min-width: 0;
+  max-width: 210px;
+}
+.iv-review {
+  width: 100%;
+  border-radius: 10px;
+  padding: 12px;
+  text-align: left;
+  color: #064fae;
+  background: var(--blue-soft);
+  font-size: var(--font-sm);
+  margin-bottom: 12px;
+  min-height: 44px;
+}
+.iv-target {
+  position: absolute;
+  z-index: 3;
+  inset: 60px 16px auto;
+  margin: auto;
+  width: fit-content;
+  max-width: calc(100% - 28px);
+  padding: 8px 16px;
+  background: #121a26f2;
+  color: #fff;
+  border-radius: 14px;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.iv-target strong,
+.iv-target span {
+  display: block;
+}
+.iv-target strong {
+  font-size: var(--font-lg);
+}
+.iv-target span {
+  font-size: var(--font-sm);
+  margin-top: 4px;
+}
+.iv-actions.receipt-actions {
+  grid-template-columns: 1fr 1.9fr;
+}
+.iv-actions.receipt-actions button.scan-draft-button {
+  padding-inline: 4px;
+  font-size: var(--font-sm);
+}
+.invoice .iv-item:not(:disabled) small:last-child {
+  color: #1651a8;
+}
+@media (max-height: 740px) {
+  .iv-target {
+    top: 54px;
+    padding: 4px 8px;
+  }
+  .iv-target strong {
+    font-size: var(--font-md);
+  }
+}
+.invoice .iv-item[aria-pressed] {
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  margin-top: 8px;
+  gap: 12px;
+}
+.invoice .iv-item[aria-pressed="true"] {
+  border-color: var(--blue-line);
+}
+.invoice .iv-item[aria-pressed] small {
+  color: #47596e;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.invoice .iv-item[aria-pressed] svg {
+  flex-shrink: 0;
+}
+.invoice .iv-item:disabled {
+  opacity: 1;
+  color: var(--ink);
+}
+.invoice .iv-item:disabled small {
+  color: #536170;
+}
+.iv-body input[aria-label="약품 검색"] {
+  margin-bottom: 8px;
+}
+.iv-item[aria-current="step"] strong {
+  color: #144db1;
+}
+.iv-original {
+  overflow: auto;
+  max-height: 45svh;
+  overscroll-behavior: contain;
+}
+.iv-original button {
+  display: block;
+  width: 100%;
+  padding: 0;
+}
+.iv-original button[aria-pressed="true"] {
+  width: 300%;
+}
+.iv-original img {
+  display: block;
+  width: 100%;
+  height: auto;
+}

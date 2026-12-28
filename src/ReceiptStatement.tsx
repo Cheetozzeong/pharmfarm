@@ -64,13 +64,15 @@ export function ReceiptStatement({
             </summary>
             <div className="statement-details">
               <b>PC {line.pc}</b>
-              {line.scans.map(({ id, qr }, index) => (
+              {line.scans.map(({ id, qr, invoiceManual }, index) => (
                 <div key={id}>
                   <span>
                     {index + 1}.{" "}
                     {qr.sn && !qr.sn.startsWith("PC_ONLY:")
                       ? `SN ${qr.sn}`
-                      : "일련번호 없음"}
+                      : invoiceManual
+                        ? "명세서 수기 입력 · 일련번호 없음"
+                        : "일련번호 없음"}
                     <small>
                       제조번호 {qr.lot || "–"} · 유효기간 {qr.exp || "–"}
                     </small>

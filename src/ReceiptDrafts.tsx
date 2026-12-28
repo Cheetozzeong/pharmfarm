@@ -16,7 +16,9 @@ const savedTime = new Intl.DateTimeFormat("ko-KR", {
 
 function draftDescription(draft: ReceiptDraft) {
   return draft.kind === "scan"
-    ? `스캔 ${draft.items.length}건`
+    ? draft.invoice?.length
+      ? `명세서 ${draft.invoice.length}품목 · 담은 수량 ${draft.items.length}개`
+      : `스캔 ${draft.items.length}건`
     : `간편 입고 ${draft.items.length}품목`;
 }
 
@@ -30,9 +32,11 @@ export function useReceiptDraft(
   const id = useRef(initialId);
   const failed = useRef(false);
   const { items } = content;
+  const invoice = content.kind === "scan" ? content.invoice : undefined;
+  const hasContent = Boolean(items.length || invoice?.length);
   const save = useCallback(
     (explicit = false) => {
-      if (!items.length && !id.current) return true;
+      if (!hasContent && !id.current) return true;
       if (!scope || !wholesaler) {
         if (explicit)
           toast("계정과 도매처를 확인한 뒤 임시 저장해 주세요.", {
@@ -48,13 +52,13 @@ export function useReceiptDraft(
           wholesaler,
           ...content,
         });
-        if (!items.length) id.current = undefined;
+        if (!hasContent) id.current = undefined;
         failed.current = false;
         return true;
       } catch {
         if (explicit || !failed.current) {
           toast(
-            items.length
+            hasContent
               ? "임시 저장에 실패했어요. 기기 저장 공간을 확인해 주세요."
               : "임시 저장본을 지우지 못했어요. 재입고 전에 이력을 확인해 주세요.",
             { tone: "error" },
@@ -64,7 +68,7 @@ export function useReceiptDraft(
         return false;
       }
     },
-    [scope, wholesaler, content.kind, items, toast],
+    [scope, wholesaler, content.kind, items, invoice, hasContent, toast],
   );
 
   useEffect(() => {

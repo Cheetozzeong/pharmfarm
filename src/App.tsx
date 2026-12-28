@@ -16,6 +16,9 @@ import { ReceiptDraftList, useReceiptDraft } from "./ReceiptDrafts";
 import { groupReceiptScans, receiptDraftScope } from "./receiptWork";
 import type { ReceiptDraft } from "./receiptWork";
 import { findPriorReceipt, receiptSerialKey } from "./receiptSerial";
+import { InvoiceChoice, InvoiceScreen } from "./InvoiceScreen";
+import { invoiceGuide, matchInvoice, remainingInvoice, sortInvoice } from "./invoice";
+import type { InvoiceLine } from "./invoice";
 import { useToast } from "./Toast";
 import { BoxReceiptQuantity } from "./BoxReceiptQuantity";
 import {
@@ -136,6 +139,7 @@ function BrandLockup({
 
 type Screen =
   | "scan"
+  | "invoice"
   | "wholesaler"
   | "receiptReview"
   | "receiptMatch"
@@ -222,6 +226,8 @@ type DrugMaster = {
 };
 
 export type ReceiptQueueItem = {
+  invoiceId?: string;
+  invoiceManual?: boolean;
   id: string;
   qr: QrFields;
   drug: DrugMaster;
@@ -4661,9 +4667,26 @@ function MobileApp({
       : null;
   const [manualDraft, setManualDraft] =
     useState<Extract<ReceiptDraft, { kind: "manual" }>>();
+  const [invoice, setInvoice] = useState<InvoiceLine[]>([]);
+  const [invoiceChoice, setInvoiceChoice] = useState<ReceiptQueueItem>();
+  const invoiceStats = useMemo(
+    () => invoiceGuide(invoice, receiptQueue),
+    [invoice, receiptQueue],
+  );
+  useEffect(() => {
+    if (
+      screen === "scan" &&
+      mode === "receipt" &&
+      invoice.length &&
+      !invoiceStats.target
+    ) {
+      setScreen(invoiceStats.manual ? "invoice" : "receiptReview");
+    }
+  }, [screen, mode, invoice, invoiceStats]);
   const scanDraft = useReceiptDraft(draftScope, selectedWholesaler, {
     kind: "scan",
     items: receiptQueue,
+    invoice,
   });
   const pendingScans = useRef(0);
   const pendingSerials = useRef(new Set<string>());
@@ -4872,6 +4895,7 @@ function MobileApp({
       scanSession.current++;
       pendingScans.current = 0;
       pendingSerials.current.clear();
+      setInvoiceChoice(undefined);
       setDraftReady(false);
       setAuthAccount(null);
       setApiState("unauthorized");
@@ -5277,6 +5301,7 @@ function MobileApp({
       resetReturnFlow();
       setDraftReady(true);
       setManualDraft(undefined);
+      setInvoice([]);
       setReceiptQueue([]);
       setReceiptSummary(null);
       setLastScanName("QR 스캔 대기");
@@ -5508,6 +5533,107 @@ function MobileApp({
     [patchReceiptDrug, receiptQueue, setApiFallback],
   );
 
+  const searchInvoiceProducts = useCallback(
+    async (keyword: string, signal: AbortSignal) => {
+      const params = new URLSearchParams({ keyword, size: "30" });
+      const result = await apiFetch<unknown>(
+        `/receipts/manual/candidates?${params}`,
+        { signal },
+      );
+      return arrayPayload(result).map((item, i) =>
+        normalizeManualReceiptCandidate(item, i, stocks),
+      );
+    },
+    [stocks],
+  );
+
+  async function addInvoiceManually(
+    row: InvoiceLine,
+    candidate: ManualReceiptCandidate,
+    count: number,
+  ) {
+    const session = scanSession.current;
+    const next = invoiceStats.nextManual;
+    if (!next || next.id !== row.id)
+      throw new Error("지금 처리할 약품을 확인해 주세요.");
+    const remaining = remainingInvoice(invoice, receiptQueue).find(
+      (line) => line.id === row.id,
+    );
+    if (
+      !remaining ||
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > remaining.count
+    ) {
+      throw new Error("남은 수량을 확인해 주세요.");
+    }
+    if (
+      row.code &&
+      row.code !== candidate.insuranceCode &&
+      normalizePc(row.code) !== candidate.pc
+    ) {
+      throw new Error(
+        "명세서 코드가 달라요. 원본을 확인하고 명세서에서 코드를 수정해 주세요.",
+      );
+    }
+    const qr: QrFields = {
+      pc: candidate.pc,
+      lot: row.lot,
+      sn: "",
+      exp: "",
+      raw: candidate.pc,
+      format: "barcode",
+      errors: [],
+    };
+    let drug: DrugMaster;
+    try {
+      drug = await validateReceiptQr(qr);
+    } catch (error) {
+      if (
+        session === scanSession.current &&
+        error instanceof Error &&
+        error.message === "UNAUTHORIZED"
+      )
+        setApiFallback(error);
+      throw new Error("약품 정보를 확인하지 못했어요. 다시 시도해 주세요.");
+    }
+    if (session !== scanSession.current) return;
+    if (
+      !drug.drugMasterId ||
+      drug.pc !== candidate.pc ||
+      drug.drugMasterId !== candidate.drugMasterId
+    ) {
+      throw new Error(
+        "제품 기준 정보를 확인할 수 없어요. 다른 포장을 선택해 주세요.",
+      );
+    }
+    if (drug.boxPackage)
+      throw new Error("박스 입고는 실제 포장 코드를 촬영해 주세요.");
+    if (
+      drug.productTotalQuantity <= 0 ||
+      (candidate.productTotalQuantity > 0 &&
+        candidate.productTotalQuantity !== drug.productTotalQuantity)
+    ) {
+      throw new Error(
+        "포장 단위가 맞지 않아요. 제품 기준 정보를 확인해 주세요.",
+      );
+    }
+    if (drug.pcOnlyUninsured && !drug.selectedStockId) {
+      drug = { ...drug, virtualDrugName: drug.name };
+    }
+    const items = Array.from({ length: count }, () => ({
+      id: createId("Q"),
+      qr: { ...qr },
+      drug: { ...drug },
+      invoiceId: row.id,
+      invoiceManual: true,
+    }));
+    setReceiptQueue((current) => [...items, ...current]);
+    toast(
+      `${candidate.name} ${count}개를 수기로 담았어요. 입고 전 수량을 확인하세요.`,
+    );
+  }
+
   const addReceiptQr = useCallback(
     async (qr: QrFields, key: string | null) => {
       const session = scanSession.current;
@@ -5549,25 +5675,49 @@ function MobileApp({
         if (session !== scanSession.current) return;
         setApiState("connected");
         setApiMessage("QR 검증 완료");
-        const item = { id: createId("Q"), qr, drug };
+        const item: ReceiptQueueItem = { id: createId("Q"), qr, drug };
+        if (invoice.length) {
+          const result = matchInvoice(invoice, receiptQueue, item);
+          if (!result.auto) {
+            if (result.confirm) {
+              setInvoiceChoice(item);
+            } else {
+              warn(
+                result.error ?? "약품을 다시 확인해 주세요",
+                [drug.name, qr.lot, "다른 포장을 촬영해 주세요."]
+                  .filter(Boolean)
+                  .join(" · "),
+              );
+            }
+            return;
+          }
+          item.invoiceId = result.auto.id;
+          setLastScanName({
+            title: result.auto.name,
+            detail: `제조번호 ${qr.lot} 일치 · ${result.auto.found + 1}/${result.auto.count}개`,
+          });
+          setScanNotice("명세서와 일치해 목록에 담았어요.");
+        }
         setReceiptQueue((current) =>
           key && current.some((row) => receiptSerialKey(row.qr) === key)
             ? current
             : [item, ...current],
         );
         if (!isLatest()) return;
-        setLastScanName(drug.name);
-        setScanNotice(
-          !key
-            ? "일련번호가 없어 중복 확인 없이 추가했어요."
-            : !qr.exp
-              ? missingExpiryReceiptNotice
-              : drug.matchStatus === "MISSING"
-                ? "목록에 추가했어요. 입고 전 약품 정보를 입력해 주세요."
-                : "입고 이력이 없어 목록에 추가했어요.",
-        );
+        if (!invoice.length) {
+          setLastScanName(drug.name);
+          setScanNotice(
+            !key
+              ? "일련번호가 없어 중복 확인 없이 추가했어요."
+              : !qr.exp
+                ? missingExpiryReceiptNotice
+                : drug.matchStatus === "MISSING"
+                  ? "목록에 추가했어요. 입고 전 약품 정보를 입력해 주세요."
+                  : "입고 이력이 없어 목록에 추가했어요.",
+          );
+        }
         playScanSound();
-        presentScanExpiry(qr);
+        if (!invoice.length) presentScanExpiry(qr);
       } catch (error) {
         if (session !== scanSession.current) return;
         if (error instanceof Error && error.message === "UNAUTHORIZED") {
@@ -5593,6 +5743,8 @@ function MobileApp({
       }
     },
     [
+      invoice,
+      receiptQueue,
       playAlreadyProcessedAudio,
       playScanSound,
       presentScanExpiry,
@@ -5780,6 +5932,14 @@ function MobileApp({
 
   const handlePayload = useCallback(
     (payload: string, forcedScanCodeMode?: ScanCodeMode): ScanHandleResult => {
+      if (
+        invoiceChoice ||
+        (invoice.length && (!invoiceStats.target || pendingScans.current))
+      ) {
+        if (forcedScanCodeMode)
+          toast("이전 약품을 확인하고 있어요. 잠시 후 다시 입력해 주세요.");
+        return null;
+      }
       const effectiveScanCodeMode = forcedScanCodeMode ?? scanCodeMode;
       const qr =
         effectiveScanCodeMode === "barcode"
@@ -5854,6 +6014,9 @@ function MobileApp({
     },
     [
       addReceiptQr,
+      invoice,
+      invoiceChoice,
+      invoiceStats,
       clearScanExpiryFeedback,
       lookupReturn,
       playAlreadyProcessedAudio,
@@ -6166,7 +6329,9 @@ function MobileApp({
   }, [cameraActive, torchOn]);
 
   const canScan =
-    screen === "scan" && (mode === "return" || Boolean(selectedWholesaler));
+    screen === "scan" &&
+    (mode === "return" ||
+      Boolean(selectedWholesaler && (!invoice.length || invoiceStats.target)));
 
   // Auto-start on entry only. A failed camera request waits for a manual retry.
   useEffect(() => {
@@ -6318,14 +6483,20 @@ function MobileApp({
 
   function pauseScans() {
     if (!scansReady()) return false;
-    if (receiptQueue.length) {
+    if (receiptQueue.length || invoice.length) {
       if (!scanDraft.save(true)) return false;
       scanDraft.reset();
+      setInvoice([]);
       setReceiptQueue([]);
       setReceiptSubmitError("");
-      toast(`입고 ${receiptQueue.length}건을 이 기기에 임시 저장했어요.`, {
-        tone: "success",
-      });
+      toast(
+        invoice.length
+          ? "명세서와 입고 목록을 이 기기에 임시 저장했어요."
+          : `입고 ${receiptQueue.length}건을 이 기기에 임시 저장했어요.`,
+        {
+          tone: "success",
+        },
+      );
     }
     return true;
   }
@@ -6354,10 +6525,11 @@ function MobileApp({
     }
     scanDraft.reset(draft.id);
     setReceiptSubmitError("");
+    setInvoice(draft.invoice ?? []);
     setReceiptQueue(draft.items);
     setLastScanName(`${draft.items.length}건 이어서 입고`);
     setScanNotice("스캔 목록을 불러왔어요. 추가로 스캔할 수 있어요.");
-    setScreen("receiptReview");
+    setScreen(draft.invoice?.length ? "invoice" : "receiptReview");
   }
 
   function chooseMode(nextMode: Mode) {
@@ -6430,6 +6602,17 @@ function MobileApp({
 
   async function submitReceipt(partialConfirmed = false) {
     if (submittingReceipt || !scansReady()) return;
+    if (invoice.length && (invoiceStats.target || invoiceStats.nextManual)) {
+      setScreen(invoiceStats.target ? "scan" : "invoice");
+      return;
+    }
+    if (
+      receiptQueue.some((item) => item.invoiceManual) &&
+      receiptQueue.some((item) => !item.invoiceManual)
+    ) {
+      toast("QR 입고와 임의 입고 목록을 분리해 주세요.", { tone: "error" });
+      return;
+    }
     setSubmittingReceipt(true);
     try {
       await commitReceipt({ partialConfirmed });
@@ -6574,6 +6757,7 @@ function MobileApp({
       missing: unresolvedCount,
       shortageNotices: committedShortageNotices,
     });
+    setInvoice(current => remainingInvoice(current, eligibleReceiptItems));
     setReceiptQueue((current) =>
       current.filter((item) => !committedIds.has(item.id)),
     );
@@ -6663,6 +6847,7 @@ function MobileApp({
       resetReturnFlow();
       setDraftReady(true);
       setManualDraft(undefined);
+      setInvoice([]);
       setReceiptQueue([]);
       setReceiptSummary(null);
       setLastScanName("QR 스캔 대기");
@@ -6680,6 +6865,7 @@ function MobileApp({
     scanSession.current++;
     pendingScans.current = 0;
     pendingSerials.current.clear();
+    setInvoiceChoice(undefined);
     scanDraft.reset();
     setDraftReady(false);
     setManualDraft(undefined);
@@ -6691,6 +6877,7 @@ function MobileApp({
     setPassword("");
     resetWholesalerSelection();
     resetReturnFlow();
+    setInvoice([]);
     setReceiptQueue([]);
     setReceiptSummary(null);
     setLastScanName("QR 스캔 대기");
@@ -6785,8 +6972,89 @@ function MobileApp({
         />
       )}
 
+      {screen === "invoice" && selectedWholesaler && (
+        <InvoiceScreen
+          initial={invoice}
+          queue={receiptQueue}
+          wholesaler={selectedWholesaler.name}
+          onClose={() => {
+            if (invoiceStats.manual) saveAndLeave();
+            else setScreen("scan");
+          }}
+          onSaveDraft={saveAndLeave}
+          onReview={() => setScreen("receiptReview")}
+          onSave={(lines) => {
+            setInvoice(sortInvoice(lines));
+            if (!lines.length)
+              setReceiptQueue((current) =>
+                current.map(({ invoiceId, ...item }) => item),
+              );
+            setLastScanName(
+              lines.length ? "위 약품의 QR을 촬영하세요" : "QR 스캔 대기",
+            );
+            setScanNotice(
+              lines.length
+                ? "제조번호와 약품을 확인합니다."
+                : "입고할 약품을 촬영하세요.",
+            );
+            setScreen("scan");
+          }}
+          search={searchInvoiceProducts}
+          add={addInvoiceManually}
+        />
+      )}
+
+      {screen === "scan" && invoiceChoice && (
+        <InvoiceChoice
+          item={invoiceChoice}
+          queue={receiptQueue}
+          lines={invoice}
+          choose={(row) => {
+            setInvoiceChoice(undefined);
+            if (row) {
+              setReceiptQueue((current) => [
+                { ...invoiceChoice, invoiceId: row.id },
+                ...current,
+              ]);
+              setLastScanName(row.name);
+              setScanNotice("직접 확인한 약품을 담았어요.");
+              playScanSound();
+            } else {
+              setLastScanName("위 약품의 QR을 촬영하세요");
+              setScanNotice("입고 목록에 추가하지 않았어요.");
+            }
+            lastDetectedRef.current.at = Date.now();
+            lastDetectedRef.current.cooldownMs = duplicateScanCooldownMs;
+          }}
+        />
+      )}
+
       {screen === "scan" && (
         <ScanScreen
+          invoiceStats={invoiceStats}
+          onDefer={() => {
+            const row = invoiceStats.target;
+            if (!row || !scansReady()) return;
+            setInvoice((current) =>
+              current.map((line) =>
+                line.id === row.id ? { ...line, deferred: true } : line,
+              ),
+            );
+            setLastScanName("임의 처리 체크 완료 · 다음 QR을 촬영하세요");
+            setScanNotice("QR 입고 후 따로 처리합니다.");
+            lastDetectedRef.current.at = Date.now();
+          }}
+          onInvoice={() => {
+            if (!scansReady()) return;
+            if (receiptQueue.length && !invoice.length) {
+              toast(
+                "현재 목록을 임시 저장하거나 입고한 뒤 명세서를 시작해 주세요.",
+              );
+              return;
+            }
+            clearScanExpiryFeedback();
+            setScreen("invoice");
+          }}
           apiMessage={apiMessage}
           apiState={apiState}
           cameraActive={cameraActive}
@@ -6858,13 +7126,18 @@ function MobileApp({
 
       {screen === "receiptReview" && (
         <ReceiptReviewScreen
+          invoiceRemaining={invoiceStats.deferred}
+          invoicePending={Boolean(
+            invoiceStats.target || invoiceStats.nextManual,
+          )}
+          onInvoice={() => setScreen("invoice")}
           onSaveDraft={saveAndLeave}
           issueItems={receiptIssueItems}
           queue={receiptQueue}
           readyItems={eligibleReceiptItems}
           selectedWholesaler={selectedWholesaler}
           getIssueReason={getReceiptItemIssueReason}
-          onBack={() => setScreen("scan")}
+          onBack={() => setScreen(invoice.length ? "invoice" : "scan")}
           onIssues={() => setScreen("receiptIssues")}
           onRemove={removeReceiptItem}
           onNext={() => setScreen("receiptMatch")}
@@ -6947,14 +7220,21 @@ function MobileApp({
       {screen === "receiptDone" && receiptSummary && (
         <DoneScreen
           kind="receipt"
+          primaryLabel={
+            invoiceStats.nextManual
+              ? `임의 약품 ${invoiceStats.deferred}개 처리하기`
+              : invoice.length
+                ? "남은 입고 확인"
+                : undefined
+          }
           receiptSummary={receiptSummary}
           hideSecondary={
-            receiptSummary.shortageNotices.length > 0 &&
+            (invoice.length > 0 || receiptSummary.shortageNotices.length > 0) &&
             receiptSummary.missing <= 0
           }
           onPrimary={() => {
             setReceiptSummary(null);
-            setScreen("scan");
+            setScreen(invoice.length ? "invoice" : "scan");
           }}
           secondaryLabel={
             receiptSummary.missing > 0 ? "미해결 이슈 확인" : undefined
@@ -7204,6 +7484,9 @@ function screenClass(screen: Screen, mode: Mode) {
 }
 
 function ScanScreen({
+  invoiceStats,
+  onDefer,
+  onInvoice,
   apiMessage,
   apiState,
   cameraActive,
@@ -7239,6 +7522,9 @@ function ScanScreen({
   onToggleTorch,
   onWholesaler,
 }: {
+  invoiceStats: ReturnType<typeof invoiceGuide>;
+  onDefer:()=>void;
+  onInvoice:()=>void;
   apiMessage: string;
   apiState: ApiState;
   cameraActive: boolean;
@@ -7477,6 +7763,17 @@ function ScanScreen({
             바코드
           </button>
         </div>
+        {isReceipt && selectedWholesaler && (
+          <button
+            type="button"
+            className={`iv-toggle ${invoiceStats.total ? "is-finding" : ""}`}
+            onClick={onInvoice}
+          >
+            {invoiceStats.total
+              ? `명세서 ${invoiceStats.found}/${invoiceStats.total}`
+              : "명세서 찾기"}
+          </button>
+        )}
       </div>
 
       {manualBarcodeOpen && (
@@ -7538,9 +7835,21 @@ function ScanScreen({
             </button>
           </div>
         )}
-        <div className="scan-status-copy">
-          <span>{scanStatusText}</span>
-        </div>
+        {isReceipt && invoiceStats.target ? (
+          <div className="iv-target" role="status">
+            <strong>{invoiceStats.target.name}</strong>
+            <span>
+              {invoiceStats.target.lot
+                ? `제조번호 ${invoiceStats.target.lot}`
+                : "제조번호 없음 · 약품 직접 확인"}{" "}
+              · {invoiceStats.target.found}/{invoiceStats.target.count}개
+            </span>
+          </div>
+        ) : (
+          <div className="scan-status-copy">
+            <span>{scanStatusText}</span>
+          </div>
+        )}
         {previewCameraImage && (
           <img
             className="camera-preview-image"
@@ -7570,7 +7879,10 @@ function ScanScreen({
           <span className="corner bl" />
           <span className="scan-line" />
         </button>
-        <div className="scan-copy" hidden={typeof lastScanName !== "string"}>
+        <div
+          className="scan-copy"
+          hidden={typeof lastScanName !== "string" || !!invoiceStats.target}
+        >
           <strong>
             {scanCodeMode === "barcode"
               ? isReceipt
@@ -7600,7 +7912,12 @@ function ScanScreen({
               </>
             )}
           </div>
-          {isReceipt && queueCount > 0 && (
+          {isReceipt && invoiceStats.target ? (
+            <div className="receipt-actions iv-actions">
+              <button type="button" className="scan-draft-button" onClick={onSaveDraft}>임시 저장</button>
+              <button type="button" className="scan-draft-button" onClick={onDefer}>임의 약품으로 처리</button>
+            </div>
+          ) : isReceipt && queueCount > 0 && (
             <div className="receipt-actions">
               <button type="button" className="scan-draft-button" onClick={onSaveDraft}>
                 임시 저장
@@ -7970,6 +8287,9 @@ type ReceiptCandidateSheetState =
     };
 
 function ReceiptReviewScreen({
+  invoiceRemaining,
+  invoicePending,
+  onInvoice,
   onSaveDraft,
   issueItems,
   queue,
@@ -7981,6 +8301,9 @@ function ReceiptReviewScreen({
   onNext,
   onRemove,
 }: {
+  invoiceRemaining: number;
+  invoicePending: boolean;
+  onInvoice: () => void;
   onSaveDraft: () => void;
   issueItems: ReceiptQueueItem[];
   queue: ReceiptQueueItem[];
@@ -8000,6 +8323,19 @@ function ReceiptReviewScreen({
         onSaveDraft={queue.length ? onSaveDraft : undefined}
       />
       <section className="scroll-body receipt-review-body">
+        {(invoiceRemaining > 0 || invoicePending) && (
+          <button className="iv-review" onClick={onInvoice}>
+            {invoicePending
+              ? "남은 명세서 품목을 먼저 확인해 주세요"
+              : `임의 약품 ${invoiceRemaining}개는 QR 입고 후 따로 처리합니다.`}
+          </button>
+        )}
+        {queue.some((row) => row.invoiceManual) && (
+          <p className="iv-review">
+            수기 입력 {queue.filter((row) => row.invoiceManual).length}개는
+            일련번호 중복 확인이 불가능해요. 입고 이력을 확인해 주세요.
+          </p>
+        )}
         {queue.length > 0 ? (
           <>
             {readyItems.length > 0 && (
@@ -8045,7 +8381,7 @@ function ReceiptReviewScreen({
         <button
           className="primary-btn"
           type="button"
-          disabled={queue.length === 0}
+          disabled={queue.length === 0 || invoicePending}
           onClick={onNext}
         >
           매칭 결과 확인
@@ -9249,6 +9585,7 @@ function ReturnQtyScreen({
 }
 
 function DoneScreen({
+  primaryLabel,
   kind,
   receiptSummary,
   returnSummary,
@@ -9258,6 +9595,7 @@ function DoneScreen({
   onSecondary,
 }: {
   kind: "receipt" | "return";
+  primaryLabel?: string;
   receiptSummary?: ReceiptSummary;
   returnSummary?: ReturnSummary;
   hideSecondary?: boolean;
@@ -9333,7 +9671,7 @@ function DoneScreen({
       </section>
       <BottomBar stack={hasSecondaryAction}>
         <button className="primary-btn" type="button" onClick={onPrimary}>
-          {isReceipt ? "계속 스캔하기" : "계속 반품하기"}
+          {primaryLabel ?? (isReceipt ? "계속 스캔하기" : "계속 반품하기")}
         </button>
         {hasSecondaryAction && (
           <button className="secondary-btn" type="button" onClick={onSecondary}>
