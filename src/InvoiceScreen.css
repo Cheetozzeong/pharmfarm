@@ -304,14 +304,29 @@
   margin-bottom: 12px;
   min-height: 44px;
 }
+.scanner-zone:has(.iv-target) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: 12px;
+  padding-block: 66px calc(182px + env(safe-area-inset-bottom));
+}
+/* Keep the QR guide below the full product name, including wrapped lines. */
+.iv-target ~ .scan-box {
+  grid-row: 2 / 3;
+  top: 50%;
+  max-height: 100%;
+}
+.iv-target ~ .scan-box:not(.is-barcode) {
+  height: min(236px, 62vw, 100%);
+  width: auto;
+  aspect-ratio: 1;
+}
 .iv-target {
-  position: absolute;
+  position: relative;
   z-index: 3;
-  inset: 60px 16px auto;
-  margin: auto;
-  width: fit-content;
-  max-width: calc(100% - 28px);
-  padding: 8px 16px;
+  justify-self: center;
+  width: min(540px, calc(100% - 32px));
+  padding: 14px 16px 12px;
   background: #121a26f2;
   color: #fff;
   border-radius: 14px;
@@ -325,11 +340,12 @@
   display: block;
 }
 .iv-target strong {
-  font-size: var(--font-lg);
+  font-size: var(--font-xl);
+  text-wrap: balance;
 }
 .iv-target span {
-  font-size: var(--font-sm);
-  margin-top: 4px;
+  font-size: var(--font-md);
+  margin-top: 6px;
 }
 .iv-actions.receipt-actions {
   grid-template-columns: 1fr 1.9fr;
@@ -410,30 +426,67 @@
   color: #1651a8;
 }
 @media (max-height: 740px) {
+  .scanner-zone:has(.iv-target) {
+    padding-top: 62px;
+    row-gap: 8px;
+  }
   .iv-target {
-    top: 54px;
-    padding: 4px 8px;
+    width: calc(100% - 24px);
+    padding: 10px 12px;
   }
   .iv-target strong {
-    font-size: var(--font-md);
+    font-size: var(--font-lg);
+  }
+  .iv-target span {
+    font-size: var(--font-sm);
+    margin-top: 4px;
   }
 }
-.invoice .iv-item[aria-pressed] {
+.invoice .iv-pack {
   padding: 12px 16px;
   border-radius: 12px;
   border: 1px solid var(--line);
   margin-top: 8px;
   gap: 12px;
 }
-.invoice .iv-item[aria-pressed="true"] {
-  border-color: var(--blue-line);
+.iv-manual h1:focus {
+  outline: none;
 }
-.invoice .iv-item[aria-pressed] small {
+.iv-manual .iv-amend {
+  background: var(--blue-soft);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.iv-manual .iv-notice {
+  background: #fff0f0;
+  padding: 12px;
+  border-radius: 10px;
+  margin: 0;
+}
+.iv-manual .iv-code-edit {
+  margin-top: 16px;
+}
+.iv-manual .iv-use-code {
+  text-align: left;
+}
+.iv-pack .iv-check-code {
+  color: #8a4a00;
+}
+.iv-pack .iv-matched {
+  color: #126348;
+}
+.iv-manual footer .iv-main {
+  flex: 1.4;
+}
+.iv-manual footer .iv-pair {
+  align-items: stretch;
+}
+.invoice .iv-pack small {
   color: #47596e;
   font-weight: 500;
   line-height: 1.5;
 }
-.invoice .iv-item[aria-pressed] svg {
+.invoice .iv-pack svg {
   flex-shrink: 0;
 }
 .invoice .iv-item:disabled {

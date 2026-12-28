@@ -222,17 +222,24 @@ export function correctInvoiceRow(
   id: string,
   correction: InvoiceCorrection,
 ) {
-  const row = invoiceGuide(lines, queue).openLots.find((r) => r.id === id);
-  if (!row) return lines;
+  const guide = invoiceGuide(lines, queue);
+  const row = guide.manual
+    ? guide.nextManual
+    : guide.openLots.find((r) => r.id === id);
+  if (!row || row.id !== id) return lines;
   const { name, code, lot } = correction;
   if (name === row.name && code === row.code && lot === row.lot) return lines;
   return lines.flatMap((line) => {
     if (line.id !== id) return [line];
     const updated = { ...line, name, code, lot };
     if (!row.found) return [updated];
-    // Keep previously scanned packs attached to their original product.
+    // Keep packs in the queue attached to their original product and entry mode.
     return [
-      { ...line, count: row.found, deferred: undefined },
+      {
+        ...line,
+        count: row.found,
+        deferred: guide.manual ? row.found : undefined,
+      },
       {
         ...updated,
         id: crypto.randomUUID(),
@@ -311,6 +318,18 @@ const compactLot = (v: string) =>
     .toUpperCase();
 const normalizedCode = (code?: string) =>
   code?.length === 14 ? code.replace(/^0/, "") : code;
+
+export function manualCodeStatus(
+  code: string | undefined,
+  candidate: { insuranceCode: string; pc: string },
+) {
+  if (!code) return "missing";
+  if (code.length === 9)
+    return code === candidate.insuranceCode ? "insurance" : "mismatch";
+  return normalizedCode(code) === normalizedCode(candidate.pc)
+    ? "pc"
+    : "mismatch";
+}
 
 function oneEdit(a: string, b: string) {
   if (Math.abs(a.length - b.length) > 1) return false;

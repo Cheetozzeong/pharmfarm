@@ -4,6 +4,7 @@ import {
   certificateNames,
   changeInvoiceDeferral,
   correctInvoiceRow,
+  manualCodeStatus,
   invoiceGuide,
   invoiceFormLayout,
   invoiceMatchDetail,
@@ -167,6 +168,52 @@ test("코드 수정 시 기존 QR과 임의 처리 수량을 유지하고 남은
   assert.equal(updated[2], b);
   assert.equal(correctInvoiceRow(lines, queue, b.id, edit), lines);
   assert.equal(correctInvoiceRow(lines, [], a.id, edit)[0].id, a.id);
+});
+test("임의 입고에서 보험코드와 포장별 PC를 구분하고 코드가 없는 행은 따로 안내한다", () => {
+  const product = { insuranceCode: "641601960", pc: "8806416019610" };
+  assert.equal(manualCodeStatus(undefined, product), "missing");
+  assert.equal(manualCodeStatus("641601960", product), "insurance");
+  assert.equal(manualCodeStatus("641601961", product), "mismatch");
+  assert.equal(
+    manualCodeStatus("641601960", { ...product, insuranceCode: "" }),
+    "mismatch",
+  );
+  assert.equal(manualCodeStatus("08806416019610", product), "pc");
+  assert.equal(
+    manualCodeStatus("8806416019610", { ...product, pc: "08806416019610" }),
+    "pc",
+  );
+  assert.equal(manualCodeStatus("8806416019634", product), "mismatch");
+});
+test("임의 입고 중 명세서 수정은 남은 포장에만 적용하고 기존 포장은 해제 후에도 임의 처리로 남긴다", () => {
+  const lines = [
+    { ...a, count: 3, deferred: 3 },
+    { ...b, deferred: true },
+  ];
+  const edit = { name: "수정약", code: "012345679", lot: "ABC01" };
+  const queue = [scan(a, true)];
+  assert.equal(correctInvoiceRow(lines, queue, b.id, edit), lines);
+  const updated = correctInvoiceRow(lines, queue, a.id, edit);
+  const guide = invoiceGuide(updated, queue);
+  assert.equal(guide.manual, true);
+  assert.equal(guide.total, 4);
+  assert.equal(guide.found, 1);
+  assert.equal(guide.deferred, 3);
+  assert.deepEqual(updated[0], { ...a, count: 1, deferred: 1 });
+  assert.equal(guide.nextManual.count, 2);
+  assert.notEqual(guide.nextManual.id, a.id);
+  assert.equal(guide.nextManual.code, edit.code);
+  assert.equal(guide.nextManual.lot, edit.lot);
+  assert.equal(guide.nextManual.name, edit.name);
+  assert.equal(invoiceGuide(updated, []).nextManual.id, a.id);
+  assert.equal(
+    invoiceGuide(updated, [
+      ...queue,
+      scan(updated[1], true),
+      scan(updated[1], true),
+    ]).nextManual.id,
+    b.id,
+  );
 });
 test("제조번호가 비어 있어도 약품명이 일치하면 비교 생략을 알리고 바로 담는다", () => {
   const item = scan({ ...c, lot: "ANY" });

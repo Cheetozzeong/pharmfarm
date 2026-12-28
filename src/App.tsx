@@ -15,9 +15,10 @@ import { ReceiptStatement } from "./ReceiptStatement";
 import { ReceiptDraftList, useReceiptDraft } from "./ReceiptDrafts";
 import { groupReceiptScans, receiptDraftScope } from "./receiptWork";
 import type { ReceiptDraft } from "./receiptWork";
+import { changeReceiptBatch, wholesalerChangeBody, wholesalerTargets } from "./receiptWholesaler";
 import { findPriorReceipt, receiptSerialKey } from "./receiptSerial";
 import { InvoiceChoice, InvoiceDeferChoice, InvoiceScreen, InvoiceMatchFeedback } from "./InvoiceScreen";
-import { changeInvoiceDeferral, correctInvoiceRow, invoiceGuide, invoiceMatchDetail, matchInvoice, remainingInvoice } from "./invoice";
+import { changeInvoiceDeferral, correctInvoiceRow, invoiceGuide, invoiceMatchDetail, manualCodeStatus, matchInvoice, remainingInvoice } from "./invoice";
 import type { InvoiceLine } from "./invoice";
 import { useToast } from "./Toast";
 import { BoxReceiptQuantity } from "./BoxReceiptQuantity";
@@ -5627,18 +5628,14 @@ function MobileApp({
     ) {
       throw new Error("남은 수량을 확인해 주세요.");
     }
-    if (
-      row.code &&
-      row.code !== candidate.insuranceCode &&
-      normalizePc(row.code) !== candidate.pc
-    ) {
+    if (manualCodeStatus(next.code, candidate) === "mismatch") {
       throw new Error(
-        "명세서 코드가 달라요. 원본을 확인하고 명세서에서 코드를 수정해 주세요.",
+        "명세서와 선택한 약품의 코드가 달라요. 명세서를 수정하거나 다른 포장을 선택해 주세요.",
       );
     }
     const qr: QrFields = {
       pc: candidate.pc,
-      lot: row.lot,
+      lot: next.lot,
       sn: "",
       exp: "",
       raw: candidate.pc,
@@ -5689,9 +5686,6 @@ function MobileApp({
       invoiceManual: true,
     }));
     setReceiptQueue((current) => [...items, ...current]);
-    toast(
-      `${candidate.name} ${count}개를 수기로 담았어요. 입고 전 수량을 확인하세요.`,
-    );
   }
 
   const addReceiptQr = useCallback(
@@ -14499,13 +14493,9 @@ function CmsApp({
         `/receipts/${encodeURIComponent(history.id)}/wholesaler`,
         {
           method: "PATCH",
-          body: JSON.stringify({
-            ...(canAccessRootCms(authAccount) && history.pharmacyId
-              ? { pharmacyId: Number(history.pharmacyId) }
-              : {}),
-            wholesalerId: Number(wholesaler.id),
-            reason: reason.trim(),
-          }),
+          body: JSON.stringify(
+            wholesalerChangeBody(history, wholesaler.id, reason, canAccessRootCms(authAccount)),
+          ),
         },
       );
       const updated = normalizeCmsReceiptHistory(response, 0);
@@ -27017,8 +27007,17 @@ function CmsReceiptHistoryPage({
     "ALL",
   );
 
-  const [editingHistory, setEditingHistory] =
-    useState<CmsReceiptHistory | null>(null);
+  const [selectedIds, setSelectedIds] = useState(new Set<string>());
+  const [editingRows, setEditingRows] = useState<CmsReceiptHistory[]>([]);
+  const editingHistory = editingRows[0];
+  const dialogOpen = editingRows.length > 0;
+  const bulk = editingRows.length > 1;
+  const [completed, setCompleted] = useState(0);
+  const [changeNotice, setChangeNotice] = useState("");
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setChangeNotice("");
+  }, [appliedFilters, receiptKind, canChangeWholesaler]);
   const [receiptWholesalers, setReceiptWholesalers] = useState<Wholesaler[]>(
     [],
   );
@@ -27038,7 +27037,7 @@ function CmsReceiptHistoryPage({
     useState<"idle" | "loading" | "done" | "error">("idle");
 
   useEffect(() => {
-    if (!editingHistory) return;
+    if (!dialogOpen) return;
     let active = true;
     setReceiptWholesalerStatus("loading");
     setReceiptWholesalerError("");
@@ -27061,10 +27060,10 @@ function CmsReceiptHistoryPage({
     return () => {
       active = false;
     };
-  }, [editingHistory?.id, onSearchWholesalers]);
+  }, [dialogOpen, onSearchWholesalers]);
 
   useEffect(() => {
-    if (!editingHistory || !canViewWholesalerAudits) {
+    if (!editingHistory || bulk || !canViewWholesalerAudits) {
       setReceiptWholesalerAudits([]);
       setReceiptWholesalerAuditStatus("idle");
       return;
@@ -27085,7 +27084,12 @@ function CmsReceiptHistoryPage({
     return () => {
       active = false;
     };
-  }, [canViewWholesalerAudits, editingHistory?.id, onLoadWholesalerAudits]);
+  }, [
+    bulk,
+    canViewWholesalerAudits,
+    editingHistory?.id,
+    onLoadWholesalerAudits,
+  ]);
 
   const filteredReceiptWholesalers = useMemo(() => {
     const normalizedQuery = normalizeSearchText(receiptWholesalerQuery);
@@ -27101,8 +27105,23 @@ function CmsReceiptHistoryPage({
     (wholesaler) => wholesaler.id === selectedReceiptWholesalerId,
   );
 
-  const openWholesalerChange = (history: CmsReceiptHistory) => {
-    setEditingHistory(history);
+  const changeTargets = wholesalerTargets(
+    editingRows,
+    selectedReceiptWholesalerId,
+  );
+  const openWholesalerChange = (
+    input: CmsReceiptHistory | CmsReceiptHistory[],
+  ) => {
+    const rows = Array.isArray(input) ? input : [input];
+    if (
+      !canChangeWholesaler ||
+      !rows.length ||
+      rows.some((row) => row.receiptType === "MANUAL")
+    )
+      return;
+    setEditingRows(rows);
+    setChangeNotice("");
+    setCompleted(0);
     setReceiptWholesalers([]);
     setReceiptWholesalerQuery("");
     setSelectedReceiptWholesalerId("");
@@ -27118,42 +27137,50 @@ function CmsReceiptHistoryPage({
 
   const closeWholesalerChange = () => {
     if (receiptWholesalerSaving) return;
-    setEditingHistory(null);
+    setEditingRows([]);
   };
 
   const submitWholesalerChange = async () => {
-    if (!editingHistory || receiptWholesalerSaving) return;
-    const selectedWholesaler = receiptWholesalers.find(
-      (wholesaler) => wholesaler.id === selectedReceiptWholesalerId,
-    );
-    if (!selectedWholesaler) {
-      setReceiptWholesalerError("변경할 도매처를 선택해 주세요.");
+    if (
+      !canChangeWholesaler ||
+      receiptWholesalerSaving ||
+      !selectedReceiptWholesaler ||
+      !changeTargets.length
+    )
       return;
-    }
-    if (selectedWholesaler.id === editingHistory.wholesalerId) {
-      setReceiptWholesalerError("현재 도매처와 다른 도매처를 선택해 주세요.");
-      return;
-    }
-    if (!receiptWholesalerReason.trim()) {
-      setReceiptWholesalerError("변경 사유를 입력해 주세요.");
-      return;
-    }
-
     setReceiptWholesalerSaving(true);
+    setCompleted(0);
     setReceiptWholesalerError("");
     try {
-      await onChangeWholesaler(
-        editingHistory,
-        selectedWholesaler,
-        receiptWholesalerReason,
+      const { pending, changed, error } = await changeReceiptBatch(
+        editingRows,
+        selectedReceiptWholesaler.id,
+        (row) =>
+          onChangeWholesaler(
+            row,
+            selectedReceiptWholesaler,
+            receiptWholesalerReason,
+          ),
+        setCompleted,
       );
-      setEditingHistory(null);
-    } catch (error) {
-      setReceiptWholesalerError(
-        error instanceof Error
-          ? error.message
-          : "입고 도매처를 변경하지 못했습니다.",
-      );
+      setSelectedIds((previous) => {
+        const next = new Set(previous);
+        for (const row of editingRows) next.delete(row.id);
+        for (const row of pending) if (previous.has(row.id)) next.add(row.id);
+        return next;
+      });
+      setEditingRows(pending);
+      if (pending.length) {
+        setReceiptWholesalerError(
+          bulk
+            ? `${changed}건 변경 완료 · 미처리 ${pending.length}건. ${error} 미처리 건만 다시 시도할 수 있어요.`
+            : error,
+        );
+      } else {
+        setChangeNotice(
+          `${changed}건 변경 완료 · ${selectedReceiptWholesaler.name}`,
+        );
+      }
     } finally {
       setReceiptWholesalerSaving(false);
     }
@@ -27180,6 +27207,24 @@ function CmsReceiptHistoryPage({
     CMS_PAGE_SIZE,
     `${appliedFilters.pharmacyId}|${appliedFilters.query}|${appliedFilters.startDate}|${appliedFilters.endDate}|${visibleHistories.length}|${receiptKind}`,
   );
+  const selectedRows = visibleHistories.filter(
+    (row) => row.receiptType !== "MANUAL" && selectedIds.has(row.id),
+  );
+  const pageRows = pagination.items.filter(
+    (row) => row.receiptType !== "MANUAL",
+  );
+  const pageSelected = pageRows.filter((row) => selectedIds.has(row.id)).length;
+  function toggleRows(rows: CmsReceiptHistory[], checked: boolean) {
+    setChangeNotice("");
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      for (const row of rows) {
+        if (checked) next.add(row.id);
+        else next.delete(row.id);
+      }
+      return next;
+    });
+  }
   const totalReceivedQuantity = visibleHistories.reduce(
     (sum, history) => sum + history.productTotalQuantity,
     0,
@@ -27240,7 +27285,8 @@ function CmsReceiptHistoryPage({
             <div>
               <strong>약국별 입고 이력 조회</strong>
               <span>
-                최고관리자는 약국 ID를 지정해 해당 약국의 입고 이력을 조회합니다.
+                최고관리자는 약국 ID를 지정해 해당 약국의 입고 이력을
+                조회합니다.
               </span>
             </div>
             <label>
@@ -27308,6 +27354,46 @@ function CmsReceiptHistoryPage({
             입고 이력을 불러오지 못했습니다. 잠시 후 다시 조회해 주세요.
           </div>
         )}
+        {canChangeWholesaler && receiptKind !== "MANUAL" && (
+          <div className="cms-receipt-batch">
+            <label>
+              <input
+                type="checkbox"
+                disabled={!pageRows.length}
+                ref={(node) => {
+                  if (node)
+                    node.indeterminate =
+                      pageSelected > 0 && pageSelected < pageRows.length;
+                }}
+                checked={
+                  pageRows.length > 0 && pageSelected === pageRows.length
+                }
+                onChange={(event) => toggleRows(pageRows, event.target.checked)}
+              />
+              이 페이지 QR 전체 선택
+            </label>
+            <span role="status">{changeNotice}</span>
+            {selectedRows.length > 0 && (
+              <button
+                type="button"
+                className="cms-batch-clear"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                선택 해제
+              </button>
+            )}
+            <button
+              type="button"
+              className="cms-primary"
+              disabled={!selectedRows.length || searchStatus === "loading"}
+              onClick={() => openWholesalerChange(selectedRows)}
+            >
+              {selectedRows.length
+                ? `${selectedRows.length}건 도매처 변경`
+                : "도매처 일괄 변경"}
+            </button>
+          </div>
+        )}
         <div className="cms-table-scroll">
           <div
             className={`cms-receipt-history-table ${
@@ -27331,6 +27417,18 @@ function CmsReceiptHistoryPage({
             {pagination.items.map((history) => (
               <div className="cms-receipt-history-row" key={history.id}>
                 <strong data-label="약품">
+                  {canChangeWholesaler && history.receiptType !== "MANUAL" && (
+                    <label className="cms-receipt-check">
+                      <input
+                        type="checkbox"
+                        aria-label={`${history.drugName} 입고 #${history.id} 선택`}
+                        checked={selectedIds.has(history.id)}
+                        onChange={(event) =>
+                          toggleRows([history], event.target.checked)
+                        }
+                      />
+                    </label>
+                  )}
                   {history.drugName}
                   <em className="cms-receipt-code">
                     {formatInsuranceCodeForDisplay(history.insuranceCode) ||
@@ -27444,11 +27542,20 @@ function CmsReceiptHistoryPage({
       {editingHistory && (
         <CmsModal
           className="cms-receipt-change-modal"
-          title="입고 도매처 변경"
-          subtitle={`${editingHistory.drugName} · ${editingHistory.receivedAt}`}
+          title={bulk ? "입고 도매처 일괄 변경" : "입고 도매처 변경"}
+          subtitle={
+            bulk
+              ? `QR 입고 ${editingRows.length}건 선택`
+              : `${editingHistory.drugName} · ${editingHistory.receivedAt}`
+          }
           onClose={closeWholesalerChange}
           footer={
             <div className="cms-receipt-wholesaler-footer">
+              {receiptWholesalerError && (
+                <div className="cms-receipt-wholesaler-error" role="alert">
+                  {receiptWholesalerError}
+                </div>
+              )}
               <button
                 className="cms-modal-secondary"
                 disabled={receiptWholesalerSaving}
@@ -27462,36 +27569,66 @@ function CmsReceiptHistoryPage({
                 disabled={
                   receiptWholesalerSaving ||
                   !selectedReceiptWholesalerId ||
-                  selectedReceiptWholesalerId === editingHistory.wholesalerId ||
-                  !receiptWholesalerReason.trim()
+                  !changeTargets.length
                 }
                 type="button"
                 onClick={() => void submitWholesalerChange()}
               >
-                {receiptWholesalerSaving ? "변경 중" : "도매처 변경"}
+                {receiptWholesalerSaving
+                  ? `변경 중 ${completed}/${changeTargets.length}`
+                  : bulk
+                    ? `${changeTargets.length}건 변경`
+                    : "도매처 변경"}
               </button>
             </div>
           }
         >
           <div className="cms-receipt-wholesaler-dialog">
-            <div className="cms-receipt-wholesaler-summary">
-              <div>
-                <span>현재 도매처</span>
-                <strong>{editingHistory.wholesalerName}</strong>
+            {bulk ? (
+              <details className="cms-batch-review">
+                <summary>
+                  변경 대상 {changeTargets.length}건
+                  {editingRows.length > changeTargets.length &&
+                    ` · 동일 도매처 ${editingRows.length - changeTargets.length}건 제외`}
+                </summary>
+                <ul>
+                  {editingRows.map((row) => (
+                    <li key={row.id}>
+                      <strong>{row.drugName}</strong>
+                      <span>
+                        {row.wholesalerName}
+                        {row.wholesalerId === selectedReceiptWholesalerId &&
+                          " · 제외"}
+                      </span>
+                      <small>
+                        #{row.id} · {row.receivedAt}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : (
+              <div className="cms-receipt-wholesaler-summary">
+                <div>
+                  <span>현재 도매처</span>
+                  <strong>{editingHistory.wholesalerName}</strong>
+                </div>
+                <div>
+                  <span>반품 가능 수량</span>
+                  <strong>
+                    {currency(editingHistory.returnableQuantity)}개
+                  </strong>
+                </div>
+                <div>
+                  <span>추적값</span>
+                  <strong title={editingHistory.sn || editingHistory.pc}>
+                    {editingHistory.sn
+                      ? `SN ${editingHistory.sn}`
+                      : `PC ${editingHistory.pc || "-"}`}
+                  </strong>
+                </div>
               </div>
-              <div>
-                <span>반품 가능 수량</span>
-                <strong>{currency(editingHistory.returnableQuantity)}개</strong>
-              </div>
-              <div>
-                <span>추적값</span>
-                <strong title={editingHistory.sn || editingHistory.pc}>
-                  {editingHistory.sn
-                    ? `SN ${editingHistory.sn}`
-                    : `PC ${editingHistory.pc || "-"}`}
-                </strong>
-              </div>
-            </div>
+            )}
 
             <div className="cms-receipt-wholesaler-impact">
               <AlertTriangle size={18} strokeWidth={2.2} />
@@ -27512,6 +27649,7 @@ function CmsReceiptHistoryPage({
                 <span>새 도매처 검색</span>
                 <input
                   placeholder="도매처명을 입력해 목록을 좁혀보세요"
+                  disabled={receiptWholesalerSaving}
                   value={receiptWholesalerQuery}
                   onChange={(event) =>
                     setReceiptWholesalerQuery(event.target.value)
@@ -27529,8 +27667,9 @@ function CmsReceiptHistoryPage({
                 )}
                 {receiptWholesalerStatus === "done" &&
                   filteredReceiptWholesalers.map((wholesaler) => {
-                    const isCurrent =
-                      wholesaler.id === editingHistory.wholesalerId;
+                    const isCurrent = editingRows.every(
+                      (row) => row.wholesalerId === wholesaler.id,
+                    );
                     const isSelected =
                       wholesaler.id === selectedReceiptWholesalerId;
                     return (
@@ -27539,7 +27678,7 @@ function CmsReceiptHistoryPage({
                         className={`${isSelected ? "is-selected" : ""} ${
                           isCurrent ? "is-current" : ""
                         }`}
-                        disabled={isCurrent}
+                        disabled={isCurrent || receiptWholesalerSaving}
                         key={wholesaler.id}
                         role="radio"
                         type="button"
@@ -27576,10 +27715,10 @@ function CmsReceiptHistoryPage({
 
             <label className="cms-input cms-receipt-wholesaler-reason">
               <span>
-                변경 사유 <small>필수</small>
+                변경 사유 <small>선택</small>
               </span>
               <textarea
-                aria-required="true"
+                disabled={receiptWholesalerSaving}
                 rows={2}
                 maxLength={500}
                 placeholder="예: 입고 등록 시 도매처를 잘못 선택함"
@@ -27592,7 +27731,7 @@ function CmsReceiptHistoryPage({
               <em>{receiptWholesalerReason.length}/500</em>
             </label>
 
-            {canViewWholesalerAudits && (
+            {canViewWholesalerAudits && !bulk && (
               <details className="cms-receipt-wholesaler-audits">
                 <summary>
                   <span>변경 이력</span>
@@ -27640,12 +27779,6 @@ function CmsReceiptHistoryPage({
                   ))}
                 </div>
               </details>
-            )}
-
-            {receiptWholesalerError && (
-              <div className="cms-receipt-wholesaler-error" role="alert">
-                {receiptWholesalerError}
-              </div>
             )}
           </div>
         </CmsModal>
