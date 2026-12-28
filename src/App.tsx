@@ -8048,12 +8048,15 @@ function ScanScreen({
         )}
         {isReceipt && invoiceStats.target ? (
           <div className="iv-target" role="status">
-            <strong>{invoiceStats.target.name}</strong>
+            <strong>
+              {invoiceStats.target.name}{" "}
+              <b className="iv-product-count">총 {invoiceStats.groupCount}개</b>
+            </strong>
             <span>
               {invoiceStats.lotOptions.some(option => option.lot)
                 ? `제조번호 ${invoiceStats.lotOptions.map(option => option.lot || "없음").join(" / ")}`
                 : "제조번호 비교 생략"}{" "}
-              · {invoiceStats.groupFound}/{invoiceStats.groupCount}개
+              · {invoiceStats.groupFound}/{invoiceStats.groupCount}개 담음
               {invoiceStats.groupDeferred > 0 && ` · 임의 예정 ${invoiceStats.groupDeferred}개`}
             </span>
           </div>

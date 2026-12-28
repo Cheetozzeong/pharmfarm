@@ -874,7 +874,10 @@ export function InvoiceScreen({
               const details = (
                 <>
                   <span>
-                    <strong>{r.name}</strong>
+                    <strong>
+                      {r.name}{" "}
+                      <b className="iv-product-count">총 {r.count}개</b>
+                    </strong>
                     <small>
                       {r.lot ? `제조번호 ${r.lot}` : "제조번호 비교 생략"}
                       {r.code ? ` · ${r.code}` : ""}
@@ -884,11 +887,11 @@ export function InvoiceScreen({
                       <small>현재 찾는 약품 · 남은 QR {r.available}개</small>
                     )}
                   </span>
-                  <b>
-                    {r.found}/{r.count}
-                  </b>
+                  {r.found > 0 && !done && (
+                    <b className="iv-found-count">{r.found}개 담음</b>
+                  )}
                   {done ? (
-                    <Check size={17} />
+                    <Check size={17} aria-label="모두 담음" />
                   ) : next ? (
                     <ChevronRight size={17} />
                   ) : null}
@@ -1391,7 +1394,9 @@ function ManualLine({
                 명세서 수정
               </button>
             </div>
-            <h2>{row.name}</h2>
+            <h2>
+              {row.name} <b className="iv-product-count">총 {row.count}개</b>
+            </h2>
             <p>
               {row.code ? `${label} ${row.code}` : "명세서 코드 없음"}
               <br />

@@ -347,6 +347,19 @@
   font-size: var(--font-md);
   margin-top: 6px;
 }
+.iv-product-count,
+.iv-found-count {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.iv-product-count {
+  margin-inline-start: 0.2em;
+  color: #1352be;
+  font-size: 0.9em;
+}
+.iv-target .iv-product-count {
+  color: #a8d3ff;
+}
 .iv-actions.receipt-actions {
   grid-template-columns: 1fr 1.9fr;
 }
