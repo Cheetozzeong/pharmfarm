@@ -547,6 +547,31 @@ export function invoiceTotals(rows: InvoiceLine[]) {
 }
 
 type InvoiceCandidate = { insuranceCode: string; pc: string; name: string };
+// Certificates have no product code. Look up the printed name first. A
+// distinctive suffix can still find candidates if the first syllables were
+// misread. Never infer a code or automatically select a different strength.
+export async function certificateNames(
+  printed: string,
+  search: (keyword: string, signal: AbortSignal) => Promise<InvoiceCandidate[]>,
+  signal: AbortSignal,
+) {
+  const name = compactName(printed);
+  if (!/^[가-힣]{3,30}$/.test(name)) return [];
+  const terms = [name];
+  if (name.length >= 6) terms.push(name.slice(2));
+  for (const term of terms) {
+    if (signal.aborted) break;
+    const candidates = await search(term, signal).catch(() => []);
+    const matching = candidates.filter(({ name: full }) => {
+      const stem = compactName(full).slice(0, name.length);
+      return stem === name || (term !== name && oneEdit(stem, name));
+    });
+    const names = [...new Set(matching.map((c) => c.name.trim()))];
+    if (names.length) return names.slice(0, 6);
+  }
+  return [];
+}
+
 export async function invoiceNames(
   codes: string[],
   search: (keyword: string, signal: AbortSignal) => Promise<InvoiceCandidate[]>,
@@ -745,4 +770,75 @@ export function columnLots(tsv: string, count: number, slotHeight: number) {
     values[index] += cells[11].trim();
   }
   return values.map((value) => (printedLot(value) ? value : ""));
+}
+
+// Distinguish layouts by the relative widths of neighboring columns.
+// Geometry only proposes a form: read its labels before accepting any data.
+const formats = [
+  {
+    kind: "left",
+    widths: [7, 9, 28, 12, 6, 9, 10, 10, 9],
+    name: 2,
+    qty: 4,
+    lot: 7,
+    code: 0,
+    header: 0.034,
+  },
+  {
+    kind: "stacked",
+    widths: [3, 9, 26, 7, 8, 9, 9, 11, 14],
+    name: 2,
+    qty: 3,
+    lot: 7,
+    code: 6,
+    header: 0.04,
+  },
+  {
+    kind: "certificate",
+    widths: [4, 26, 21, 8, 6, 11, 11, 9],
+    name: 2,
+    qty: 4,
+    lot: 5,
+    code: -1,
+    header: 0.048,
+  },
+  {
+    kind: "blocks",
+    widths: [4, 10, 32, 9, 14, 9, 17],
+    name: 2,
+    qty: 4,
+    lot: 6,
+    code: -1,
+    header: 0.048,
+  },
+] as const;
+export function invoiceFormLayout<T extends { pos: number }>(
+  edges: T[],
+  w: number,
+) {
+  for (const f of formats) {
+    // A separate manufacturer field may divide the name cell on the third line of a block.
+    const options =
+      f.kind === "blocks"
+        ? [edges, ...edges.map((_, i) => edges.filter((_, j) => i !== j))]
+        : [edges];
+    for (const lines of options) {
+      for (let i = 0; i + f.widths.length < lines.length; i++) {
+        const width = lines[i + f.widths.length].pos - lines[i].pos;
+        const scale = width / f.widths.reduce<number>((a, b) => a + b, 0);
+        if (
+          width > w * 0.64 &&
+          f.widths.every(
+            (v, j) =>
+              Math.abs(
+                (lines[i + j + 1].pos - lines[i + j].pos) / scale / v - 1,
+              ) < 0.35,
+          )
+        ) {
+          return { form: f, columns: lines.slice(i, i + f.widths.length + 1) };
+        }
+      }
+    }
+  }
+  return { form: undefined, columns: edges };
 }

@@ -1,3 +1,9 @@
+import {
+  readOtherForms,
+  isolate,
+  scaleCrop,
+  type PrintedRow,
+} from "./invoiceForms";
 import { columnLots, printedLot } from "./invoice";
 import { findGrid } from "./invoiceGrid";
 import { PSM, type Worker } from "tesseract.js";
@@ -80,9 +86,11 @@ export async function readTable(
   canvas: HTMLCanvasElement,
   worker: Worker,
   progress: (value: number) => void,
-) {
+): Promise<PrintedRow[]> {
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   const { height: h, width: w } = canvas;
+  const other = await readOtherForms(canvas, worker, progress);
+  if (other.length) return other;
   const grid = await findGrid(ctx, worker, progress);
   if (!grid) return [];
   const { code, qty, lot, right, cellHeight, name } = grid;
@@ -392,6 +400,34 @@ export async function readTable(
         (raw.length === row.lot.length && !/^([A-Z]+)0/.test(row.lot))
       )
         row.lot = raw;
+    }
+    // A tight second crop can recover a narrow lot whose first reading
+    // contained mostly letters or an unusually long run of ambiguous glyphs.
+    if (right && lot && row.lot && /[A-Z]/.test(row.lot)) {
+      const y = middle(row.band),
+        [l, r] = lot.bounds(y);
+      if (isolate(target, original.data, w, h, l + 9, r - 9, y, 31)) {
+        const raw = (await worker.recognize(part)).data;
+        const candidate = raw.text.replace(/\s/g, "");
+        const strong = raw.confidence >= 70 && printedLot(candidate);
+        const digitCount = (s: string) => s.replace(/\D/g, "").length;
+        if (strong && digitCount(candidate) > digitCount(row.lot)) {
+          row.lot = candidate;
+        } else if (candidate !== row.lot || /[OQ]/.test(row.lot)) {
+          const resized = scaleCrop(part, 1.2, 1.5, part.width, true);
+          const alt = (await worker.recognize(resized)).data;
+          const clearer = alt.text.replace(/\s/g, "");
+          if (
+            alt.confidence >= 50 &&
+            printedLot(clearer) &&
+            digitCount(clearer) > digitCount(row.lot) &&
+            (clearer.replace(/[OQ]/g, "0") === row.lot.replace(/[OQ]/g, "0") ||
+              (candidate.length === clearer.length &&
+                row.lot.length > clearer.length + 1))
+          )
+            row.lot = clearer;
+        }
+      }
     }
     if (grid.inferredLot && !printedLot(row.lot)) row.lot = "";
     progress(66 + Math.round((13 * (i + 1)) / rows.length));

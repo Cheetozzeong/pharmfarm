@@ -14,6 +14,7 @@ import {
   Undo2,
 } from "lucide-react";
 import {
+  certificateNames,
   changeInvoiceDeferral,
   invoiceGuide,
   invoiceBatch,
@@ -102,7 +103,12 @@ export function InvoiceScreen({
   const [sources, setSources] = useState(
     new Map<
       string,
-      { lotImage?: string; codeImage?: string; continuation?: boolean }
+      {
+        nameImage?: string;
+        lotImage?: string;
+        codeImage?: string;
+        continuation?: boolean;
+      }
     >(),
   );
   const totals = invoiceTotals(rows);
@@ -231,14 +237,14 @@ export function InvoiceScreen({
       if (job.signal.aborted) return;
       if (!lines.length) {
         setInfo(
-          "품목 표를 확인하지 못했어요. 품명·수량 제목과 보험코드가 모두 보이도록 다시 찍거나 직접 입력해 주세요.",
+          "품목 표를 확인하지 못했어요. 약품명과 수량, 제조번호 또는 보험코드가 보이게 표 전체를 다시 찍어 주세요.",
         );
         return;
       }
       window.clearTimeout(timeout);
       update(82);
-      const added = lines.map(({ code, lot, count }) =>
-        newLine({ code, name: "", lot, count }),
+      const added = lines.map(({ code, name, lot, count }) =>
+        newLine({ code, name: name ?? "", lot, count }),
       );
       const resolved = await lookup(added, job, update);
       if (job.signal.aborted) return;
@@ -248,6 +254,23 @@ export function InvoiceScreen({
         return next;
       });
       setRows((old) => [...old, ...resolved]);
+      if (
+        resolved.some(
+          (r) =>
+            r.lot &&
+            rows.some(
+              (old) =>
+                old.lot === r.lot &&
+                (!old.code || !r.code || old.code === r.code),
+            ),
+        )
+      ) {
+        setInfo(
+          (old) =>
+            "앞서 추가한 행과 같은 제조번호가 있어요. 명세서와 출하증명서에 같은 약품이 있는지 확인해 주세요. " +
+            old,
+        );
+      }
       update(100);
       await new Promise((resolve) => window.setTimeout(resolve, 300));
     } catch {
@@ -270,12 +293,22 @@ export function InvoiceScreen({
     const cancel = () => requests.abort();
     const deadline = window.setTimeout(cancel, 20000);
     job.signal.addEventListener("abort", cancel, { once: true });
+    const certificates = targets.filter((row) => !row.code && row.name);
     const names = await invoiceNames(
       targets.map((r) => r.code || ""),
       lookupCode,
       requests.signal,
-      (f) => update?.(82 + Math.round(f * 17)),
+      (f) => update?.(82 + Math.round(f * (certificates.length ? 8 : 17))),
     );
+    for (const [index, row] of certificates.entries()) {
+      if (requests.signal.aborted) break;
+      names.set(
+        row.id,
+        await certificateNames(row.name, lookupCode, requests.signal),
+      );
+      if (!job.signal.aborted)
+        update?.(90 + Math.round((9 * (index + 1)) / certificates.length));
+    }
     window.clearTimeout(deadline);
     job.signal.removeEventListener("abort", cancel);
     if (job.signal.aborted) return targets;
@@ -285,10 +318,12 @@ export function InvoiceScreen({
     );
     const missing = targets.length - matches.length;
     setInfo(
-      (missing
-        ? `약품명 ${missing}행을 확인해 주세요. 코드를 수정해 다시 조회하거나 직접 입력할 수 있어요.`
-        : "약품명을 코드로 확인했어요.") +
-        " 원본과 수량, 제조번호의 0과 O, 5와 S를 대조해 주세요.",
+      (certificates.length
+        ? "보험코드가 없는 행은 사진에서 약품명을 읽었어요. 원본과 비교해 약품명과 함량을 확인해 주세요."
+        : missing
+          ? `약품명 ${missing}행을 확인해 주세요. 코드를 수정해 다시 조회하거나 직접 입력할 수 있어요.`
+          : "약품명을 코드로 확인했어요.") +
+        " 수량과 제조번호의 0/O, 5/S, 8/B를 원본과 대조해 주세요.",
     );
     return targets.map((row) => {
       const options = names.get(row.code || "");
@@ -408,6 +443,15 @@ export function InvoiceScreen({
               {name}
             </button>
           ))}
+        {sources.get(row.id)?.nameImage && (
+          <div className="iv-lot-source iv-name-source">
+            <small>약품명 원본</small>
+            <img
+              alt={`${i + 1}번 약품명 원본`}
+              src={sources.get(row.id)?.nameImage}
+            />
+          </div>
+        )}
         <input
           aria-label={`${i + 1}번 약품명`}
           aria-invalid={!!visibleErrors[i].name}
@@ -419,6 +463,25 @@ export function InvoiceScreen({
           value={row.name}
           onChange={(e) => patch(row.id, { name: e.target.value })}
         />
+        {!row.code &&
+          !row.found &&
+          choices.get(row.id)?.some((name) => name !== row.name) && (
+            <div className="iv-candidates">
+              <small>
+                원본과 일치하는 약품명을 선택하거나 직접 수정하세요.
+              </small>
+              {choices.get(row.id)!.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={name === row.name}
+                  onClick={() => patch(row.id, { name })}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
         {visibleErrors[i].name && (
           <p className="iv-error" id={`iv-${row.id}-name-error`}>
             {i + 1}번 · {visibleErrors[i].name}
@@ -576,9 +639,9 @@ export function InvoiceScreen({
               <>
                 <h2>품목 표를 촬영해 주세요</h2>
                 <p>
-                  품명·수량 제목부터 보험코드까지 가로로 화면에 채워 찍어
-                  주세요. 사진은 이 기기에서 읽고, 보험코드로 팜팜 약품명을
-                  조회해요.
+                  거래명세서나 출하증명서의 약품명과 수량, 제조번호가 보이도록
+                  표 전체를 찍어 주세요. 사진은 이 기기에서 읽고 보험코드 또는
+                  약품명으로 조회해요.
                 </p>
                 <input
                   hidden

@@ -6,7 +6,7 @@ const at = (line: Rule, distance: number) => line.pos + line.slope * distance;
 
 // Vote for long rulings in a strip. Separate slopes allow for perspective
 // and for the paper curving across the photograph.
-function rules(
+export function rules(
   ctx: CanvasRenderingContext2D,
   vertical: boolean,
   start: number,

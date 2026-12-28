@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  certificateNames,
   changeInvoiceDeferral,
   correctInvoiceRow,
   invoiceGuide,
+  invoiceFormLayout,
   invoiceMatchDetail,
   inferInvoiceColumns,
   resolveInvoiceColumns,
@@ -352,6 +354,58 @@ test("master lookup uses each code once, preserves leading zeros and separates u
   assert.deepEqual(progress, [0.2, 0.4, 0.6, 0.8, 1]);
 });
 
+test("출하증명서는 코드 없이 읽은 약품명과 가까운 이름만 선택지로 남긴다", async () => {
+  const calls = [];
+  const options = await certificateNames(
+    "가짐픽프리필드펜",
+    async (q) => {
+      calls.push(q);
+      return calls.length === 1
+        ? []
+        : [
+            { name: "가젬픽프리필드펜 3mL", insuranceCode: "012345678" },
+            { name: "가젬픽프리필드펜 3mL", insuranceCode: "012345678" },
+            { name: "가젬픽프리필드펜 1mL", insuranceCode: "987654321" },
+            { name: "다른픽프리필드펜" },
+          ];
+    },
+    new AbortController().signal,
+  );
+  assert.deepEqual(calls, ["가짐픽프리필드펜", "픽프리필드펜"]);
+  assert.deepEqual(options, ["가젬픽프리필드펜 3mL", "가젬픽프리필드펜 1mL"]);
+});
+test("출하증명서 약품명 조회 실패 및 취소 시 임의로 약품을 결정하지 않는다", async () => {
+  const controller = new AbortController();
+  const options = await certificateNames(
+    "테스트약품",
+    async () => {
+      throw new Error("offline");
+    },
+    controller.signal,
+  );
+  assert.deepEqual(options, []);
+  controller.abort();
+  let calls = 0;
+  assert.deepEqual(
+    await certificateNames(
+      "테스트약품",
+      async () => {
+        calls++;
+        return [];
+      },
+      controller.signal,
+    ),
+    [],
+  );
+  assert.equal(calls, 0);
+});
+test("재촬영에서 글자 두 개가 혼동된 제조번호는 QR을 확인한 후에만 담는다", () => {
+  const row = { ...a, lot: "155V20018" };
+  const result = matchInvoice([row], [], scan({ ...row, lot: "15SV2001B" }));
+  assert.equal(result.auto, undefined);
+  assert.equal(result.review, "lot");
+  assert.equal(result.confirm.id, row.id);
+});
 test("cancelling a photo stops outstanding name results", async () => {
   const job = new AbortController();
   const result = await invoiceNames(
@@ -685,4 +739,32 @@ test("기존 임시 저장의 전체 임의 표시도 1개씩 되돌리고 부�
     2,
   );
   assert.equal(changeInvoiceDeferral(rest, [scan(a, true)], a.id, -1), rest);
+});
+
+test("표 폭과 좌우 여백이 달라도 열 구성을 구분하고 무관한 표를 거른다", () => {
+  const layout = (edges) =>
+    invoiceFormLayout(
+      edges.map((pos) => ({ pos: pos * 2 + 20 })),
+      2180,
+    );
+  assert.equal(
+    layout([33, 49, 120, 205, 487, 605, 667, 756, 851, 944, 1024]).form.kind,
+    "left",
+  );
+  assert.equal(
+    layout([61, 91, 176, 435, 502, 585, 679, 764, 875, 1019]).form.kind,
+    "stacked",
+  );
+  const cert = layout([59, 96, 356, 567, 649, 711, 826, 930, 1018]);
+  assert.equal(cert.form.kind, "certificate");
+  assert.equal(cert.form.code, -1);
+  const block = layout([53, 88, 183, 297, 506, 598, 740, 832, 1003]);
+  assert.equal(block.form.kind, "blocks");
+  assert.equal(block.columns[block.form.name + 1].pos, 506 * 2 + 20);
+  assert.equal(
+    layout([
+      20, 80, 150, 210, 270, 340, 420, 480, 540, 610, 680, 740, 800, 880, 940,
+    ]).form,
+    undefined,
+  );
 });

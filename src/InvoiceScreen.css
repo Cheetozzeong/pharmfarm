@@ -510,6 +510,22 @@
   width: 180px;
   border-radius: 4px;
 }
+.iv-name-source img {
+  width: min(100%, 320px);
+  margin-bottom: 8px;
+}
+.iv-candidates {
+  margin-top: 8px;
+}
+.iv-candidates button {
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
+  justify-content: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-top: 6px;
+}
 .iv-edit > small {
   margin-bottom: 8px;
   color: #754711;
