@@ -347,8 +347,26 @@ export function matchInvoice(
       };
     return { confirm: target, review: lotDiff ? "lot" : "name" };
   }
-  if (!target.lot || item.drug.boxPackage) return { confirm: target };
+  // The QR remains intact when the statement omits the lot. Box quantities
+  // still require confirmation in receipt review before submission.
   return { auto: target };
+}
+
+export function invoiceMatchDetail(row: InvoiceLine, item: ReceiptQueueItem) {
+  const scannedLot = item.qr.lot.trim();
+  if (row.lot) {
+    return row.lot === scannedLot
+      ? `제조번호 일치 · ${row.lot}`
+      : `직접 확인 · QR 제조번호 ${scannedLot}`;
+  }
+  if (!row.code && compactName(row.name) !== compactName(item.drug.name))
+    return "약품명 직접 확인 · 제조번호 비교 생략";
+  const matched = !row.code
+    ? "약품명"
+    : row.code.length === 9
+      ? "보험코드"
+      : "표준코드";
+  return `${matched} 일치 · 제조번호 비교 생략`;
 }
 
 const normalizeHeading = (label: string) =>
@@ -364,7 +382,7 @@ export function invoiceColumns(labels: string[]) {
   const qty = headings.findIndex(
     (t, i) =>
       quantityHeader.test(t) ||
-      (t === "수람" &&
+      (/^(수람|수랑)$/.test(t) &&
         headings[i - 1] === "금액" &&
         headings[i + 1]?.includes("기한")),
   );
@@ -520,4 +538,82 @@ export function inferInvoiceColumns(labels: string[], widths: number[]) {
       };
     }
   }
+}
+
+// A good name/quantity/code match does not mean the lot title was legible.
+// Reconcile that partial result with the layout rather than losing a column.
+export function resolveInvoiceColumns(labels: string[], widths: number[]) {
+  const exact = invoiceColumns(labels);
+  if (exact && exact.lot >= 0)
+    return { ...exact, inferred: false, inferredLot: false };
+  const layout = inferInvoiceColumns(labels, widths);
+  const headings = labels.map(normalizeHeading);
+  const plausibleLot = (i: number) =>
+    i >= 0 &&
+    i < headings.length &&
+    !/(?:기한|기간|일자|수량|코드|금액|단가|규격|제조사|제조원|비고|세액|할인|원산지|적요|바코드)/.test(
+      headings[i],
+    );
+  if (!exact) {
+    if (!layout) return;
+    const lot = plausibleLot(layout.lot) ? layout.lot : -1;
+    return {
+      ...layout,
+      lot,
+      inferred: true,
+      inferredLot: lot >= 0 && !lotHeader.test(headings[lot]),
+    };
+  }
+  const { code, qty, name } = exact;
+  const sameLayout =
+    layout &&
+    layout.code === code &&
+    layout.qty === qty &&
+    layout.name === name;
+  // Some cameras crop the first or last vertical line. In that case keep
+  // the local expiry/lot/remarks sequence and check its width separately.
+  const right = code > name;
+  const slot = right ? code - 1 : qty + 3;
+  const expiry = headings[slot + (right ? -1 : 1)] ?? "";
+  const anchored =
+    /(?:유효|사용|유통)?(?:기한|기간)/.test(expiry) &&
+    (right ? slot === qty + 2 : headings[qty + 2] === "금액") &&
+    widths[slot] >= widths[qty] * 1.2 &&
+    widths[slot] <= widths[qty] * 3.8;
+  const lot = (sameLayout || anchored) && plausibleLot(slot) ? slot : -1;
+  return { ...exact, lot, inferred: false, inferredLot: lot >= 0 };
+}
+
+export function printedLot(value: string) {
+  return (
+    /^[A-Z0-9][A-Z0-9./-]{2,19}$/.test(value) &&
+    /[0-9]/.test(value) &&
+    !/^(?:19|20)\d{2}[./-]?(?:0[1-9]|1[0-2])[./-]?(?:0[1-9]|[12]\d|3[01])$/.test(
+      value,
+    ) &&
+    !/^\d{2,4}[./-]\d{1,2}[./-]\d{1,2}$/.test(value)
+  );
+}
+
+// Use physical slot coordinates: an empty line must not shift the next lot.
+export function columnLots(tsv: string, count: number, slotHeight: number) {
+  const values = Array<string>(count).fill("");
+  for (const line of tsv.split(/\r?\n/)) {
+    const cells = line.split("\t");
+    if (cells[0] !== "5" || !cells[11]) continue;
+    const top = Number(cells[7]),
+      height = Number(cells[9]);
+    const index = Math.floor((top + height / 2) / slotHeight);
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= count ||
+      height < 10 ||
+      top < index * slotHeight ||
+      top + height > (index + 1) * slotHeight
+    )
+      continue;
+    values[index] += cells[11].trim();
+  }
+  return values.map((value) => (printedLot(value) ? value : ""));
 }

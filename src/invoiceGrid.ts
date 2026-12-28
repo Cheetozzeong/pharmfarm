@@ -1,4 +1,4 @@
-import { inferInvoiceColumns, invoiceColumns } from "./invoice";
+import { resolveInvoiceColumns } from "./invoice";
 import { PSM, type Worker } from "tesseract.js";
 
 type Rule = { pos: number; slope: number; score: number };
@@ -192,14 +192,40 @@ export async function findGrid(
       const label = (await worker.recognize(cell)).data.text.replace(/\s/g, "");
       cols.push({ a, b, label, y });
     }
-    const labels = cols.map((c) => c.label);
-    const exact = invoiceColumns(labels);
-    const indices =
-      exact ??
-      inferInvoiceColumns(
-        labels,
-        cols.map((c) => c.b.pos - c.a.pos),
+    // A washed-out separator can make expiry and lot appear as one wide
+    // cell. Only split the known qty / expiry / lot / remarks layout.
+    const merged = cols.findIndex((c, i) => {
+      if (i < 2 || !cols[i + 1]) return false;
+      const width = c.b.pos - c.a.pos;
+      const qtyWidth = cols[i - 1].b.pos - cols[i - 1].a.pos;
+      return (
+        /기한|기간/.test(c.label) &&
+        /^(수량|수랑|수람)$/.test(cols[i - 1].label) &&
+        /금액/.test(cols[i - 2].label) &&
+        /비고|코드/.test(cols[i + 1].label) &&
+        width > qtyWidth * 3.6 &&
+        width < qtyWidth * 5.1
       );
+    });
+    if (merged >= 0) {
+      const { a, b, y, label } = cols[merged];
+      const divider = {
+        pos: a.pos + (b.pos - a.pos) * 0.36,
+        slope: a.slope + (b.slope - a.slope) * 0.36,
+        score: 0,
+      };
+      cols.splice(
+        merged,
+        1,
+        { a, b: divider, y, label },
+        { a: divider, b, y, label: "" },
+      );
+    }
+    const labels = cols.map((c) => c.label);
+    const indices = resolveInvoiceColumns(
+      labels,
+      cols.map((c) => c.b.pos - c.a.pos),
+    );
     if (!indices) return;
     function column(i: number) {
       const { a, b, y } = cols[i];
@@ -216,7 +242,8 @@ export async function findGrid(
       lot: indices.lot < 0 ? undefined : column(indices.lot),
       cellHeight,
       right: indices.code > indices.name,
-      inferred: !exact,
+      inferred: indices.inferred,
+      inferredLot: indices.inferredLot,
     };
   }
 }

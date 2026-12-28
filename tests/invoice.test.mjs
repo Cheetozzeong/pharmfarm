@@ -2,7 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   invoiceGuide,
+  invoiceMatchDetail,
   inferInvoiceColumns,
+  resolveInvoiceColumns,
+  columnLots,
   invoiceColumns,
   invoiceNames,
   invoiceTotals,
@@ -102,11 +105,58 @@ test("only the current product can receive a scan", () => {
   assert.equal(invoiceGuide(rows, [scan(a), scan(a)]).target.id, "b");
   assert.ok(matchInvoice(rows, [scan(a), scan(a)], scan(a)).error);
 });
-test("a row without a lot needs direct confirmation for the intended product", () => {
-  const result = matchInvoice([c], [], scan({ ...c, lot: "ANY" }));
-  assert.equal(result.auto, undefined);
-  assert.equal(result.confirm.id, c.id);
+test("제조번호가 비어 있어도 약품명이 일치하면 비교 생략을 알리고 바로 담는다", () => {
+  const item = scan({ ...c, lot: "ANY" });
+  const result = matchInvoice([c], [], item);
+  assert.equal(result.auto.id, c.id);
+  assert.equal(result.confirm, undefined);
+  assert.equal(invoiceMatchDetail(c, item), "약품명 일치 · 제조번호 비교 생략");
   assert.ok(matchInvoice([c], [], scan(b)).error);
+  assert.ok(matchInvoice([c], [item], item).error);
+});
+test("보험코드가 일치하면 제품명 표기가 달라도 제조번호 없이 연속으로 담고 QR 제조번호를 유지한다", () => {
+  const row = {
+    ...a,
+    name: "딜라트렌에스알정16밀리그램(카르베딜롤)",
+    code: "643308540",
+    lot: "",
+  };
+  const item = scan({ ...row, name: row.name + "_(16mg/1정)", lot: "AB123" });
+  const next = scan({ ...row, lot: "CD123" });
+  assert.equal(matchInvoice([row], [], item).auto.id, row.id);
+  assert.equal(matchInvoice([row], [item], next).auto.id, row.id);
+  assert.equal(
+    invoiceMatchDetail(row, item),
+    "보험코드 일치 · 제조번호 비교 생략",
+  );
+  assert.equal(item.qr.lot, "AB123");
+  assert.equal(row.lot, "");
+  assert.ok(matchInvoice([row], [], scan({ ...row, code: "643308541" })).error);
+  assert.ok(
+    matchInvoice([row], [], {
+      ...item,
+      drug: { ...item.drug, drugMasterId: "" },
+    }).error,
+  );
+});
+test("실제로 같은 제조번호만 일치로 표시하고, 비슷한 번호는 직접 확인 전까지 담지 않는다", () => {
+  const item = scan(a);
+  assert.equal(invoiceMatchDetail(a, item), "제조번호 일치 · 0007");
+  const near = scan({ ...a, lot: "O007" });
+  assert.equal(matchInvoice([a], [], near).auto, undefined);
+  assert.equal(invoiceMatchDetail(a, near), "직접 확인 · QR 제조번호 O007");
+  assert.equal(matchInvoice([a], [], scan({ ...a, lot: "" })).auto, undefined);
+  assert.equal(
+    matchInvoice([a], [], scan({ ...a, lot: "0008" })).auto,
+    undefined,
+  );
+});
+test("박스는 목록에 바로 담되 박스당 수량 확인 상태를 변경하지 않는다", () => {
+  const item = scan(a);
+  item.drug.boxPackage = true;
+  item.drug.boxQuantityConfirmed = false;
+  assert.equal(matchInvoice([a], [], item).auto.id, a.id);
+  assert.equal(item.drug.boxQuantityConfirmed, false);
 });
 test("only unfilled quantities move to the separate manual phase after QR submission", () => {
   const lines = [{ ...a, deferred: true }, b];
@@ -395,4 +445,75 @@ test("명세서 시작 전 각 입력란의 오류와 이미 담은 수량을 �
     {},
   );
   assert.match(invoiceErrors({ ...c, count: 10000 }).count, /9,999/);
+});
+
+test("제조번호 제목만 빠져도 나머지 열과 규격이 맞으면 위치를 복원한다", () => {
+  const labels = [
+    "빈사68",
+    "품명",
+    "규격",
+    "총수량",
+    "단가",
+    "금액",
+    "수람",
+    "유효기한",
+    "2",
+    "비고",
+  ];
+  const widths = [201, 648, 253, 150, 217, 280, 122, 191, 341, 199];
+  assert.equal(invoiceColumns(labels).lot, -1);
+  assert.deepEqual(resolveInvoiceColumns(labels, widths), {
+    name: 1,
+    qty: 6,
+    code: 9,
+    lot: 8,
+    inferred: false,
+    inferredLot: true,
+  });
+  assert.equal(
+    resolveInvoiceColumns(
+      labels.slice(4).map((v, i) => (i === 0 ? "품명" : v)),
+      widths.slice(4),
+    ).lot,
+    4,
+  );
+  labels[8] = "세액";
+  assert.equal(resolveInvoiceColumns(labels, widths).lot, -1);
+  assert.equal(
+    resolveInvoiceColumns(
+      [
+        "보험코드",
+        "제조사",
+        "상품명",
+        "규격",
+        "수량",
+        "단가",
+        "금액",
+        "",
+        "유효기한",
+      ],
+      [204, 236, 735, 293, 156, 233, 259, 266, 244],
+    ).lot,
+    7,
+  );
+  assert.equal(
+    resolveInvoiceColumns(
+      ["상품명", "수량", "유효기한", "비고"],
+      [600, 100, 200, 210],
+    ).lot,
+    -1,
+  );
+});
+test("제조번호 열 재인식에서 건너뛴 줄을 유지하고 날짜와 두 행에 걸친 값은 제외한다", () => {
+  const word = (top, text) =>
+    [5, 1, 1, 1, 1, 1, 20, top, 80, 26, 76, text].join("\t");
+  const tsv = [
+    word(14, "26016"),
+    word(143, "26019"),
+    word(143, "A"),
+    word(205, "2027-02-10"),
+    word(278, "20271231"),
+    word(310, "ZZZ111"),
+  ].join("\n");
+  assert.deepEqual(columnLots(tsv, 6, 64), ["26016", "", "26019A", "", "", ""]);
 });

@@ -1,3 +1,4 @@
+import { columnLots, printedLot } from "./invoice";
 import { findGrid } from "./invoiceGrid";
 import { PSM, type Worker } from "tesseract.js";
 type Band = { top: number; bottom: number };
@@ -270,6 +271,30 @@ export async function readTable(
     for (let i = 0; i < pixels.length; i += 4) if (!pixels[i]) n++;
     return n < 100;
   };
+  // The high threshold used to suppress fine grid lines may also remove
+  // lightly printed lot text. Measure contrast on the unfiltered paper.
+  function lotStrip(mid: number) {
+    if (!lot) return;
+    const [l, r] = lot.bounds(mid);
+    const offset = right ? 10 : -150 * (mid / h - 0.36);
+    const left = Math.max(0, Math.round(l) + 6),
+      top = Math.round(mid + offset) - 23;
+    const width = Math.min(w, Math.round(r) - 6) - left;
+    if (width < 30 || top < 0 || top + 46 > h) return;
+    const hist = new Uint32Array(256);
+    for (let y = top + 7; y < top + 39; y++)
+      for (let x = left + 5; x < left + width - 5; x++)
+        hist[original.data[(y * w + x) * 4 + 1]]++;
+    const quantile = (p: number) => {
+      let n = (width - 10) * 32 * p;
+      for (let i = 0; i < 256; i++) if ((n -= hist[i]) <= 0) return i;
+      return 255;
+    };
+    const dark = quantile(0.04),
+      light = quantile(0.84);
+    if (light - dark < 26) return;
+    return { left, top, width, dark, light };
+  }
   // A blank code on a printed continuation line is not an OCR failure.
   // Require both name and code cells to be empty, then verify a distinct
   // lot and positive quantity below before copying the previous code.
@@ -301,7 +326,7 @@ export async function readTable(
         if (
           !blank(l, r, mid) ||
           !blank(nl, nr, mid + name.top - code.top) ||
-          blank(lotStart, lotEnd, mid + 10)
+          (blank(lotStart, lotEnd, mid + 10) && !lotStrip(mid))
         )
           break;
         extra.push({
@@ -368,8 +393,45 @@ export async function readTable(
       )
         row.lot = raw;
     }
-    progress(66 + Math.round((16 * (i + 1)) / rows.length));
+    if (grid.inferredLot && !printedLot(row.lot)) row.lot = "";
+    progress(66 + Math.round((13 * (i + 1)) / rows.length));
   }
+  if (lot && rows.some((r) => !r.lot)) {
+    // Second pass over the whole column. Normalize contrast per printed
+    // line and retain gaps rather than assigning text by token order.
+    const strips = rows.map((row) => lotStrip(middle(row.band)));
+    if (strips.some((strip, i) => strip && !rows[i].lot)) {
+      const slot = 64;
+      part.width = Math.max(...strips.map((strip) => strip?.width ?? 0)) + 28;
+      part.height = slot * rows.length;
+      target.fillStyle = "white";
+      target.fillRect(0, 0, part.width, part.height);
+      const image = target.getImageData(0, 0, part.width, part.height);
+      strips.forEach((strip, index) => {
+        if (!strip) return;
+        const { top, left, width, dark, light } = strip;
+        // Leave the cell borders out: a vertical rule looks like a leading 1.
+        for (let y = 2; y < 44; y++)
+          for (let x = 5; x < width - 6; x++) {
+            const gray = original.data[((top + y) * w + left + x) * 4 + 1];
+            const k = ((index * slot + 9 + y) * part.width + 14 + x) * 4;
+            const contrast = (gray - dark) / (light - dark);
+            image.data[k] =
+              image.data[k + 1] =
+              image.data[k + 2] =
+                (contrast - 0.14) * 350;
+          }
+      });
+      target.putImageData(image, 0, 0);
+      await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
+      const { data } = await worker.recognize(part, {}, { tsv: true });
+      const lots = columnLots(data.tsv ?? "", rows.length, slot);
+      rows.forEach((row, i) => {
+        if (!row.lot && strips[i]) row.lot = lots[i];
+      });
+    }
+  }
+  progress(82);
   return rows
     .filter((r, i) =>
       r.continuation

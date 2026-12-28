@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   ArrowLeft,
+  CircleAlert,
   Camera,
   Check,
   ChevronRight,
@@ -89,6 +90,8 @@ export function InvoiceScreen({
     >(),
   );
   const totals = invoiceTotals(rows);
+  const lotCount = rows.filter((row) => row.lot.trim()).length;
+  const firstBlankLot = progress.find((row) => !row.lot.trim() && !row.found);
   const stage =
     busy === null
       ? ""
@@ -247,7 +250,7 @@ export function InvoiceScreen({
       (missing
         ? `약품명 ${missing}행을 확인해 주세요. 코드를 수정해 다시 조회하거나 직접 입력할 수 있어요.`
         : "약품명을 코드로 확인했어요.") +
-        " 원본과 품목 수·수량·제조번호(0과 O, 5와 S)를 대조해 주세요.",
+        " 원본과 수량, 제조번호의 0과 O, 5와 S를 대조해 주세요.",
     );
     return targets.map((row) => {
       const options = names.get(row.code || "");
@@ -459,9 +462,32 @@ export function InvoiceScreen({
                     </button>
                   )}
                 </div>
+                <div className="iv-row iv-lot-summary">
+                  <strong>
+                    {lotCount === 0
+                      ? "입력된 제조번호가 없어요"
+                      : `제조번호 ${lotCount}/${rows.length}행 입력됨`}
+                  </strong>
+                  {firstBlankLot && (
+                    <button
+                      type="button"
+                      disabled={active || checking}
+                      onClick={() => {
+                        const field = document.getElementById(
+                          `iv-lot-${firstBlankLot.id}`,
+                        );
+                        field?.focus({ preventScroll: true });
+                        field?.scrollIntoView({ block: "center" });
+                      }}
+                    >
+                      빈칸 확인
+                    </button>
+                  )}
+                </div>
                 <p>
-                  명세서 순서로 안내해요. 제조번호가 없으면 비워 두고 약품을
-                  직접 확인하세요.
+                  {lotCount < rows.length
+                    ? "명세서에 제조번호가 있으면 빈칸에 입력해 주세요. 비워 두면 약품 코드나 약품명만 비교해 담아요."
+                    : "명세서 순서로 약품과 제조번호를 비교해요."}
                 </p>
               </>
             )}
@@ -553,7 +579,10 @@ export function InvoiceScreen({
                       readOnly={!!row.found}
                       autoCapitalize="off"
                       autoCorrect="off"
-                      placeholder="없음"
+                      id={`iv-lot-${row.id}`}
+                      placeholder={
+                        sources.get(row.id)?.lotImage ? "원본 확인" : "선택"
+                      }
                       value={row.lot}
                       onChange={(e) => patch(row.id, { lot: e.target.value })}
                     />
@@ -686,9 +715,7 @@ export function InvoiceScreen({
                   <span>
                     <strong>{r.name}</strong>
                     <small>
-                      {r.lot
-                        ? `제조번호 ${r.lot}`
-                        : "제조번호 없음 · 직접 확인"}
+                      {r.lot ? `제조번호 ${r.lot}` : "제조번호 비교 생략"}
                       {r.code ? ` · ${r.code}` : ""}
                     </small>
                     {undo && <small>✓ 임의 처리 예정 · 체크 해제</small>}
@@ -942,43 +969,20 @@ export function InvoiceChoice({
       className="invoice iv-dialog"
       onCancel={() => choose()}
     >
-      <h2>
-        {review === "lot"
-          ? "제조번호가 비슷해요"
-          : review === "name"
-            ? "약품명이 비슷해요"
-            : confirm.lot
-              ? "포장 단위 확인"
-              : "제조번호 없이 직접 확인"}
-      </h2>
-      {review ? (
-        <>
-          <p>실물의 약품명과 함량, 제조번호를 확인해 주세요.</p>
-          <div className="iv-compare">
-            <small>명세서</small>
-            <strong>{comparison(confirm.name, item.drug.name)}</strong>
-            <span>제조번호 {comparison(confirm.lot, item.qr.lot)}</span>
-            <small>촬영한 QR</small>
-            <strong>{comparison(item.drug.name, confirm.name)}</strong>
-            <span>제조번호 {comparison(item.qr.lot, confirm.lot)}</span>
-          </div>
-          <p>
-            확인하면 QR에 기록된 정보로 담아요.
-            {item.drug.boxPackage ? " 포장 단위도 확인해 주세요." : ""}
-          </p>
-        </>
-      ) : (
-        <>
-          <p>
-            명세서 · {confirm.name} {confirm.code}
-          </p>
-          <h3>촬영한 약품 · {item.drug.name}</h3>
-          <p>
-            {item.drug.insuranceCode} · {item.drug.productTotalQuantity}개입
-          </p>
-          <p>약품명과 함량, 포장 단위가 모두 맞는지 확인해 주세요.</p>
-        </>
-      )}
+      <h2>{review === "lot" ? "제조번호가 비슷해요" : "약품명이 비슷해요"}</h2>
+      <p>실물의 약품명과 함량, 제조번호를 확인해 주세요.</p>
+      <div className="iv-compare">
+        <small>명세서</small>
+        <strong>{comparison(confirm.name, item.drug.name)}</strong>
+        <span>제조번호 {comparison(confirm.lot, item.qr.lot)}</span>
+        <small>촬영한 QR</small>
+        <strong>{comparison(item.drug.name, confirm.name)}</strong>
+        <span>제조번호 {comparison(item.qr.lot, confirm.lot)}</span>
+      </div>
+      <p>
+        확인하면 QR에 기록된 정보로 담아요.
+        {item.drug.boxPackage ? " 포장 단위도 확인해 주세요." : ""}
+      </p>
       <button className="iv-main" onClick={() => choose(confirm)}>
         확인하고 1개 담기
       </button>
@@ -1009,17 +1013,31 @@ function BatchSummary({ rows, index }: { rows: Row[]; index: number }) {
   );
 }
 
-export function InvoiceMatchFeedback({ item }: { item: ReceiptQueueItem }) {
+export function InvoiceMatchFeedback({
+  added,
+  title,
+  detail,
+}: {
+  added: boolean;
+  title: string;
+  detail: string;
+}) {
   return (
-    <div className="iv-hit" role="status" aria-atomic="true">
+    <div
+      className={added ? "iv-hit" : "iv-hit iv-miss"}
+      role="status"
+      aria-atomic="true"
+    >
       <span aria-hidden="true">
-        <Check size={28} strokeWidth={3} />
+        {added ? (
+          <Check size={28} strokeWidth={3} />
+        ) : (
+          <CircleAlert size={26} />
+        )}
       </span>
       <div>
-        <strong>제조번호 일치 · 1개 담았어요</strong>
-        <small>
-          {item.drug.name} · {item.qr.lot}
-        </small>
+        <strong>{title}</strong>
+        <small>{detail}</small>
       </div>
     </div>
   );

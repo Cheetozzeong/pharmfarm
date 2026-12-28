@@ -17,7 +17,7 @@ import { groupReceiptScans, receiptDraftScope } from "./receiptWork";
 import type { ReceiptDraft } from "./receiptWork";
 import { findPriorReceipt, receiptSerialKey } from "./receiptSerial";
 import { InvoiceChoice, InvoiceScreen, InvoiceMatchFeedback } from "./InvoiceScreen";
-import { invoiceGuide, matchInvoice, remainingInvoice } from "./invoice";
+import { invoiceGuide, invoiceMatchDetail, matchInvoice, remainingInvoice } from "./invoice";
 import type { InvoiceLine } from "./invoice";
 import { useToast } from "./Toast";
 import { BoxReceiptQuantity } from "./BoxReceiptQuantity";
@@ -167,7 +167,11 @@ type QrFields = {
   errors: string[];
 };
 
-type ScanResult = string | { title: string; detail: string };
+type ScanResult = string | {
+  title: string;
+  detail: string;
+  suggestion?: ReceiptQueueItem;
+};
 
 type ScanHandleResult =
   | { kind: "accepted"; cooldownMs?: number }
@@ -4668,12 +4672,23 @@ function MobileApp({
   const [manualDraft, setManualDraft] =
     useState<Extract<ReceiptDraft, { kind: "manual" }>>();
   const [invoice, setInvoice] = useState<InvoiceLine[]>([]);
-  const [invoiceHit, setInvoiceHit] = useState<string>();
+  const [invoiceFeedback, setInvoiceFeedback] = useState<{
+    id: string;
+    added: boolean;
+    title: string;
+    detail: string;
+  }>();
   useEffect(() => {
-    if (!invoiceHit) return;
-    const timer = window.setTimeout(() => setInvoiceHit(undefined), 1600);
+    if (!invoiceFeedback) return;
+    const timer = window.setTimeout(() => setInvoiceFeedback(undefined), 1600);
     return () => window.clearTimeout(timer);
-  }, [invoiceHit]);
+  }, [invoiceFeedback]);
+  const reportInvoiceAdd = useCallback((row: InvoiceLine, item: ReceiptQueueItem) => {
+    const detail = invoiceMatchDetail(row, item);
+    setInvoiceFeedback({ id: item.id, added: true, title: "1개 담았어요!", detail });
+    setLastScanName({ title: row.name, detail });
+    setScanNotice("입고 목록에 1개 담았어요.");
+  }, []);
   const [invoiceChoice, setInvoiceChoice] = useState<ReceiptQueueItem>();
   const invoiceStats = useMemo(
     () => invoiceGuide(invoice, receiptQueue),
@@ -5661,9 +5676,9 @@ function MobileApp({
     async (qr: QrFields, key: string | null) => {
       const session = scanSession.current;
       const isLatest = () => latestReceiptScan.current === qr;
-      const warn = (title: string, detail: string) => {
+      const warn = (title: string, detail: string, suggestion?: ReceiptQueueItem) => {
         if (isLatest()) {
-          setLastScanName({ title, detail });
+          setLastScanName({ title, detail, suggestion });
           setScanNotice("입고 목록에 추가하지 않았어요.");
           lastDetectedRef.current.cooldownMs = duplicateScanCooldownMs;
         } else {
@@ -5671,7 +5686,6 @@ function MobileApp({
         }
       };
 
-      setInvoiceHit(undefined);
       setLastScanName(key ? "입고 이력 확인 중…" : "약품 확인 중…");
       setScanNotice("약품 정보를 확인하고 있어요.");
       if (key) pendingSerials.current.add(key);
@@ -5703,25 +5717,20 @@ function MobileApp({
         if (invoice.length) {
           const result = matchInvoice(invoice, receiptQueue, item);
           if (!result.auto) {
-            if (result.confirm) {
-              setInvoiceChoice(item);
-            } else {
-              warn(
-                result.error ?? "약품을 다시 확인해 주세요",
-                [drug.name, qr.lot, "다른 포장을 촬영해 주세요."]
-                  .filter(Boolean)
-                  .join(" · "),
-              );
-            }
+            const title = result.review === "lot"
+              ? "제조번호가 달라요"
+              : result.review === "name"
+                ? "약품명이 달라요"
+                : result.error ?? "약품을 다시 확인해 주세요";
+            const detail = result.error === "제조번호를 읽지 못했어요"
+              ? "QR 전체가 보이도록 다시 촬영해 주세요."
+              : "다른 상품을 촬영해 주세요.";
+            setInvoiceFeedback({ id: item.id, added: false, title, detail });
+            warn(title, detail, result.confirm ? item : undefined);
             return;
           }
           item.invoiceId = result.auto.id;
-          setInvoiceHit(item.id);
-          setLastScanName({
-            title: result.auto.name,
-            detail: `제조번호 ${qr.lot} 일치 · 1개 담음`,
-          });
-          setScanNotice("명세서와 일치해 목록에 담았어요.");
+          reportInvoiceAdd(result.auto, item);
         }
         setReceiptQueue((current) =>
           key && current.some((row) => receiptSerialKey(row.qr) === key)
@@ -5770,6 +5779,7 @@ function MobileApp({
     [
       invoice,
       receiptQueue,
+      reportInvoiceAdd,
       playAlreadyProcessedAudio,
       playScanSound,
       presentScanExpiry,
@@ -5965,6 +5975,7 @@ function MobileApp({
           toast("이전 약품을 확인하고 있어요. 잠시 후 다시 입력해 주세요.");
         return null;
       }
+      setInvoiceFeedback(undefined);
       const effectiveScanCodeMode = forcedScanCodeMode ?? scanCodeMode;
       const qr =
         effectiveScanCodeMode === "barcode"
@@ -7030,9 +7041,12 @@ function MobileApp({
         />
       )}
 
-      {invoiceHit && receiptQueue[0]?.id === invoiceHit &&
-        (screen === "scan" || screen === "receiptReview") && (
-          <InvoiceMatchFeedback key={invoiceHit} item={receiptQueue[0]} />
+      {invoiceFeedback && invoice.length > 0 &&
+        (invoiceFeedback.added
+          ? receiptQueue[0]?.id === invoiceFeedback.id &&
+            (screen === "scan" || screen === "receiptReview")
+          : screen === "scan") && (
+          <InvoiceMatchFeedback key={invoiceFeedback.id} {...invoiceFeedback} />
         )}
       {screen === "scan" && invoiceChoice && (
         <InvoiceChoice
@@ -7046,10 +7060,7 @@ function MobileApp({
                 { ...invoiceChoice, invoiceId: row.id },
                 ...current,
               ]);
-              if (row.lot && row.lot === invoiceChoice.qr.lot.trim())
-                setInvoiceHit(invoiceChoice.id);
-              setLastScanName(row.name);
-              setScanNotice("직접 확인한 약품을 담았어요.");
+              reportInvoiceAdd(row, invoiceChoice);
               playScanSound();
             } else {
               setLastScanName("위 약품의 QR을 촬영하세요");
@@ -7064,6 +7075,12 @@ function MobileApp({
       {screen === "scan" && (
         <ScanScreen
           invoiceStats={invoiceStats}
+          onCompare={(item) => {
+            if (pendingScans.current || latestReceiptScan.current !== item.qr) return;
+            if (!matchInvoice(invoice, receiptQueue, item).confirm) return;
+            setInvoiceFeedback(undefined);
+            setInvoiceChoice(item);
+          }}
           onDefer={() => {
             const row = invoiceStats.target;
             if (!row || !scansReady()) return;
@@ -7517,6 +7534,7 @@ function screenClass(screen: Screen, mode: Mode) {
 
 function ScanScreen({
   invoiceStats,
+  onCompare,
   onDefer,
   onInvoice,
   apiMessage,
@@ -7555,6 +7573,7 @@ function ScanScreen({
   onWholesaler,
 }: {
   invoiceStats: ReturnType<typeof invoiceGuide>;
+  onCompare: (item: ReceiptQueueItem) => void;
   onDefer:()=>void;
   onInvoice:()=>void;
   apiMessage: string;
@@ -7892,7 +7911,7 @@ function ScanScreen({
             <span>
               {invoiceStats.target.lot
                 ? `제조번호 ${invoiceStats.openLots.map((r) => r.lot).join(" / ")}`
-                : "제조번호 없음 · 약품 직접 확인"}{" "}
+                : "제조번호 비교 생략"}{" "}
               · {invoiceStats.groupFound}/
               {invoiceStats.groupCount}개
             </span>
@@ -7961,6 +7980,15 @@ function ScanScreen({
               <>
                 <strong>{lastScanName.title}</strong>
                 <span>{lastScanName.detail}</span>
+                {isReceipt && invoiceStats.target && lastScanName.suggestion && (
+                  <button
+                    type="button"
+                    className="iv-compare-trigger"
+                    onClick={() => onCompare(lastScanName.suggestion!)}
+                  >
+                    명세서와 비교
+                  </button>
+                )}
               </>
             )}
           </div>

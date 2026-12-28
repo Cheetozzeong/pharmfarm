@@ -125,6 +125,14 @@
   justify-content: space-between;
   flex-wrap: wrap;
 }
+.iv-lot-summary {
+  min-height: 44px;
+  font-size: var(--font-sm);
+  gap: 4px;
+}
+.iv-lot-summary:has(button) strong {
+  color: #854508;
+}
 .iv-edit {
   border: 0;
   border-top: 1px solid #dfe6ed;
@@ -468,11 +476,29 @@
   color: #e0fff3;
   margin-top: 4px;
 }
+.iv-hit.iv-miss {
+  background: #602112;
+}
+.iv-miss > span {
+  color: #692409;
+  background: #ffddba;
+}
+.iv-miss small {
+  color: #fff1e5;
+}
+.scan-result .iv-compare-trigger {
+  min-height: 44px;
+  padding-inline: 12px;
+  font-weight: 700;
+  color: #a6d3ff;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 @media (prefers-reduced-motion: no-preference) {
   .iv-hit {
     animation: iv-hit-show 1600ms ease-out both;
   }
-  .iv-hit svg {
+  .iv-hit:not(.iv-miss) svg {
     stroke-dasharray: 36;
     animation: iv-hit-tick 0.32s ease-out both;
   }
