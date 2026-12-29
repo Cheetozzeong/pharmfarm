@@ -6,6 +6,8 @@ import {
   Check,
   ChevronRight,
   Bell,
+  BellRing,
+  X,
 } from "lucide-react";
 import {
   prescriptionLineChanges,
@@ -73,13 +75,64 @@ const message = (error: unknown) =>
     : "요청을 완료하지 못했습니다. 다시 확인해 주세요.";
 const date = (value?: string) =>
   value ? value.replace("T", " ").slice(0, 19) : "-";
+function describeChange(record: Change) {
+  const changes = prescriptionLineChanges(
+    record.before,
+    record.after,
+    record.cancellation,
+  );
+  const names = [
+    ...new Set(
+      changes
+        .map(({ after, before }) => (after ?? before)?.drugName)
+        .filter(Boolean),
+    ),
+  ];
+  const [change] = changes;
+  const quantityChanged =
+    changes.length === 1 && change.fields.includes("수량");
+  const summary = quantityChanged
+    ? `${quantityLabel(change.before)} → ${quantityLabel(change.after)}`
+    : prescriptionChangeSummary(changes, record.cancellation);
+  return { names, summary, quantityChanged };
+}
+
+function ChangePreview({
+  record,
+  onOpen,
+}: {
+  record: Change;
+  onOpen: () => void;
+}) {
+  const { names, summary, quantityChanged } = describeChange(record);
+  return (
+    <button type="button" className="rx-preview-row" onClick={onOpen}>
+      <span className="rx-preview-copy">
+        <strong>
+          {names[0] || record.prescriptionCode}
+          {names.length > 1 ? ` 외 ${names.length - 1}품목` : ""}
+        </strong>
+        <span className="rx-preview-summary">
+          {quantityChanged ? "처방 수량 " : ""}
+          {summary}
+        </span>
+        <small>
+          {names[0] && `${record.prescriptionCode} · `}
+          {date(record.capturedAt).slice(0, 16)}
+        </small>
+      </span>
+      <ChevronRight size={17} aria-hidden="true" />
+    </button>
+  );
+}
+
 export function PrescriptionChangeNotifications({
   request,
-  navigate,
+  onOpenChanges,
   refreshKey,
 }: {
   request: Api;
-  navigate: (path: string) => void;
+  onOpenChanges: (id?: number) => void;
   refreshKey: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -87,21 +140,37 @@ export function PrescriptionChangeNotifications({
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [count, setCount] = useState<number | null>(null);
-  const [error, setError] = useState("");
+  const [preview, setPreview] = useState<Change[] | null>(null);
+  const [previewError, setPreviewError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  // Poll only the count while closed. Fetch names and quantities only on demand.
   useEffect(() => {
-    let active = true,
-      pending = false;
+    let active = true;
+    let pending = false;
     const refresh = async () => {
       if (pending || document.visibilityState === "hidden") return;
       pending = true;
       try {
-        const data = payload(await request("/prescription-changes/summary"));
-        if (active) {
+        const data = payload(
+          await request(
+            open
+              ? "/prescription-changes?status=PENDING&page=0"
+              : "/prescription-changes/summary",
+          ),
+        );
+        if (!active) return;
+        if (open) {
+          if (!Array.isArray(data.items)) throw new Error("알림 형식 오류");
+          setPreview(data.items.slice(0, 3));
+          setCount(Number(data.total ?? data.items.length));
+          setPreviewError(false);
+        } else {
           setCount(Number(data.pendingCount ?? 0));
-          setError("");
         }
-      } catch (e) {
-        if (active) setError(message(e));
+      } catch {
+        if (!active) return;
+        if (open) setPreviewError(true);
+        else setCount(null);
       } finally {
         pending = false;
       }
@@ -114,7 +183,7 @@ export function PrescriptionChangeNotifications({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [request, refreshKey]);
+  }, [request, refreshKey, open, retry]);
   useEffect(() => {
     if (!open) return;
     function dismissOutside(event: PointerEvent) {
@@ -138,7 +207,11 @@ export function PrescriptionChangeNotifications({
     };
   }, [open]);
 
-  const pendingCount = error ? 0 : (count ?? 0);
+  const pendingCount = count ?? 0;
+  function visit(id?: number) {
+    setOpen(false);
+    onOpenChanges(id);
+  }
   return (
     <div className="rx-notifications" ref={container}>
       <button
@@ -151,9 +224,17 @@ export function PrescriptionChangeNotifications({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         title="변동 처방 알림"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          setPreview(null);
+          setPreviewError(false);
+          setOpen((value) => !value);
+        }}
       >
-        <Bell size={18} aria-hidden="true" />
+        {pendingCount ? (
+          <BellRing size={18} aria-hidden="true" />
+        ) : (
+          <Bell size={18} aria-hidden="true" />
+        )}
         {pendingCount > 0 && (
           <span className="rx-notifications-count" aria-hidden="true">
             {pendingCount > 99 ? "99+" : pendingCount}
@@ -161,27 +242,60 @@ export function PrescriptionChangeNotifications({
         )}
       </button>
       {open && (
-        <div className="rx-notifications-popover" id={menuId}>
-          <strong>변동 처방 알림</strong>
-          <p role="status">
-            {error
-              ? "알림을 불러오지 못했습니다."
-              : count === null
-                ? "알림을 확인하는 중입니다."
-                : count > 0
-                  ? `확인 필요 ${count}건`
-                  : "확인이 필요한 처방이 없습니다."}
-          </p>
+        <section
+          className="rx-notifications-popover"
+          id={menuId}
+          aria-label="변동 처방 알림"
+        >
+          <header>
+            <strong>변동 처방 알림</strong>
+            {pendingCount > 0 && <span>확인 필요 {pendingCount}건</span>}
+            <button
+              type="button"
+              aria-label="알림 닫기"
+              onClick={() => {
+                setOpen(false);
+                trigger.current?.focus();
+              }}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </header>
+          {previewError ? (
+            <p role="alert">
+              알림을 불러오지 못했습니다.
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewError(false);
+                  setPreview(null);
+                  setRetry((n) => n + 1);
+                }}
+              >
+                다시 시도
+              </button>
+            </p>
+          ) : !preview ? (
+            <p role="status">알림을 확인하는 중입니다.</p>
+          ) : !preview.length ? (
+            <p role="status">확인이 필요한 처방이 없습니다.</p>
+          ) : (
+            preview.map((record) => (
+              <ChangePreview
+                key={record.id}
+                record={record}
+                onOpen={() => visit(record.id)}
+              />
+            ))
+          )}
           <button
+            className="rx-preview-all"
             type="button"
-            onClick={() => {
-              setOpen(false);
-              navigate("/cms/prescriptions/changes");
-            }}
+            onClick={() => visit()}
           >
-            내역 보기 <ArrowRight size={15} aria-hidden="true" />
+            변동 처방 내역 보기 <ArrowRight size={16} aria-hidden="true" />
           </button>
-        </div>
+        </section>
       )}
     </div>
   );
@@ -191,12 +305,14 @@ export function PrescriptionChangePage({
   request,
   root,
   limited = false,
+  initialId,
   refreshKey = 0,
   onDecision,
 }: {
   request: Api;
   root: boolean;
   limited?: boolean;
+  initialId?: number;
   refreshKey?: number;
   onDecision?: () => void;
 }) {
@@ -226,7 +342,7 @@ export function PrescriptionChangePage({
     detailHeading.current?.focus({ preventScroll: true });
     if (window.matchMedia("(max-width: 900px)").matches) {
       detailHeading.current
-        ?.closest(".rx-change-detail")
+        ?.closest(".cms-shell")
         ?.scrollIntoView({ block: "start" });
     }
   }, [selectedId]);
@@ -278,7 +394,10 @@ export function PrescriptionChangePage({
     },
     [],
   );
-  async function open(record: Change) {
+  useEffect(() => {
+    if (initialId != null) void open(initialId);
+  }, [initialId]);
+  async function open(recordId: number) {
     const id = ++detailRequest.current;
     setDetailLoading(true);
     setSelected(null);
@@ -287,7 +406,7 @@ export function PrescriptionChangePage({
     setError("");
     setNotice("");
     try {
-      const data = payload(await request(`/prescription-changes/${record.id}`));
+      const data = payload(await request(`/prescription-changes/${recordId}`));
       if (id === detailRequest.current) setSelected(data as unknown as Change);
     } catch (e) {
       if (id === detailRequest.current) setError(message(e));
@@ -359,14 +478,13 @@ export function PrescriptionChangePage({
       if (window.matchMedia("(max-width: 900px)").matches) {
         listPanel.current?.scrollIntoView({ block: "start" });
       }
-      selectedRow.current?.focus({ preventScroll: true });
+      (selectedRow.current ?? listPanel.current)?.focus({
+        preventScroll: true,
+      });
     });
   }
   return (
-    <section
-      className="cms-content rx-change-page"
-      aria-label="변동 처방 내역관리"
-    >
+    <section className="cms-content rx-change-page" aria-label="변동 처방 내역">
       <form
         className="rx-change-filters"
         onSubmit={(event) => {
@@ -398,7 +516,7 @@ export function PrescriptionChangePage({
           <input
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="번호 입력"
+            placeholder="처방전 번호 검색"
           />
         </label>
         {root && (
@@ -433,6 +551,7 @@ export function PrescriptionChangePage({
         <section
           className="rx-change-list"
           ref={listPanel}
+          tabIndex={-1}
           aria-label="변동 처방 목록"
           aria-busy={loading}
         >
@@ -456,28 +575,17 @@ export function PrescriptionChangePage({
                 불러오는 중
               </p>
             ) : !records.length ? (
-              <p className="rx-change-empty">변동 처방이 없습니다.</p>
+              <p className="rx-change-empty">
+                {filter.keyword || filter.pharmacy
+                  ? "검색 조건에 맞는 처방이 없습니다."
+                  : status === "PENDING"
+                    ? "확인이 필요한 처방이 없습니다."
+                    : "변동 처방이 없습니다."}
+              </p>
             ) : (
               visibleRecords.map((record) => {
-                const changes = prescriptionLineChanges(
-                  record.before,
-                  record.after,
-                  record.cancellation,
-                );
-                const names = [
-                  ...new Set(
-                    changes
-                      .map(
-                        (change) => (change.after ?? change.before)?.drugName,
-                      )
-                      .filter(Boolean),
-                  ),
-                ];
-                const [change] = changes;
-                const changeSummary =
-                  changes.length === 1 && change.fields.includes("수량")
-                    ? `${quantityLabel(change.before)} → ${quantityLabel(change.after)}`
-                    : prescriptionChangeSummary(changes, record.cancellation);
+                const { names, summary: changeSummary } =
+                  describeChange(record);
                 return (
                   <button
                     type="button"
@@ -487,7 +595,7 @@ export function PrescriptionChangePage({
                     aria-pressed={selected?.id === record.id}
                     onClick={(event) => {
                       selectedRow.current = event.currentTarget;
-                      void open(record);
+                      void open(record.id);
                     }}
                   >
                     <span
@@ -569,12 +677,13 @@ export function PrescriptionChangePage({
                   <div>
                     <div className="rx-change-detail-title-row">
                       <h3 ref={detailHeading} tabIndex={-1}>
-                        {selected.prescriptionCode}
+                        {selected.cancellation ? "처방 취소" : "처방 수정"}
                       </h3>
                       <StatusBadge status={selected.status} />
                     </div>
                     <span>
-                      수집 {date(selected.capturedAt)}
+                      {selected.prescriptionCode} · 수집{" "}
+                      {date(selected.capturedAt)}
                       {root ? ` · 약국 ${selected.pharmacyId}` : ""}
                     </span>
                   </div>
@@ -592,11 +701,7 @@ export function PrescriptionChangePage({
                 <section className="rx-change-section">
                   <div className="rx-change-section-heading">
                     <h4>변경 약품</h4>
-                    <span>
-                      {selected.cancellation
-                        ? "처방 취소"
-                        : `${lineChanges.length}품목`}
-                    </span>
+                    <span>{lineChanges.length}품목</span>
                   </div>
                   <ChangedLines
                     changes={lineChanges}
@@ -605,7 +710,7 @@ export function PrescriptionChangePage({
                 </section>
                 <section className="rx-change-section rx-change-impact">
                   <div className="rx-change-section-heading">
-                    <h4>{pending ? "반영 시 재고" : "반영된 재고"}</h4>
+                    <h4>{pending ? "반영 후 예상 재고" : "재고 처리 내역"}</h4>
                   </div>
                   {selected.stockEffects?.length ? (
                     <>
@@ -623,7 +728,9 @@ export function PrescriptionChangePage({
                             </span>
                           </div>
                           <b className={effect.blocked ? "is-blocked" : ""}>
-                            +{effect.returnQuantity}개 복원
+                            {effect.blocked
+                              ? `${effect.returnQuantity.toLocaleString("ko-KR")}개 복원 보류`
+                              : `+${effect.returnQuantity.toLocaleString("ko-KR")}개 복원`}
                           </b>
                         </div>
                       ))}
@@ -638,7 +745,7 @@ export function PrescriptionChangePage({
                         : "재고 보정 내역이 없습니다."}
                     </p>
                   )}
-                  {pending && (
+                  {pending && !selected.cancellation && (
                     <p className="rx-change-help">
                       추가 수량은 차감 없이 부족분으로 기록합니다.
                     </p>
@@ -784,7 +891,11 @@ export function PrescriptionChangePage({
                           disabled={!readiness.canApply}
                           onClick={() => void decide("APPROVE")}
                         >
-                          {saving ? "처리 중" : "수정 반영"}
+                          {saving
+                            ? "처리 중"
+                            : selected.cancellation
+                              ? "취소 반영"
+                              : "수정 반영"}
                         </button>
                       </div>
                     </div>

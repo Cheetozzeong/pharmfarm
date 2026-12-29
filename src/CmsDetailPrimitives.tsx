@@ -36,7 +36,10 @@ export function CmsRecordMetrics({
   return (
     <dl
       className="cms-record-metrics"
-      style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+      data-columns={items.length}
+      style={{
+        gridTemplateColumns: `repeat(var(--metric-columns, ${items.length}), minmax(0, 1fr))`,
+      }}
     >
       {items.map((item) => (
         <div

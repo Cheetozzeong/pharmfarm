@@ -1,7 +1,7 @@
 export type CmsDailyFlowItem = {
   label: string;
   value: number;
-  tone: "blue" | "ink" | "amber" | "red";
+  tone: "blue" | "ink" | "teal" | "muted";
 };
 
 export type CmsStatusItem = {
@@ -49,12 +49,14 @@ export function CmsDailyFlowChart({ items }: { items: CmsDailyFlowItem[] }) {
           </div>
         ))}
       </div>
-      <p className="cms-daily-flow-note">
-        {items.every((item) => item.value === 0)
-          ? "오늘 기록된 재고 변동이 없습니다."
-          : "오늘 기록된 항목별 수량을 비교합니다."}
-        {hasNegative && " 음수는 부호로 표시하며 막대는 절댓값을 비교합니다."}
-      </p>
+      {items.every((item) => item.value === 0) && (
+        <p className="cms-daily-flow-note">오늘 기록된 재고 변동이 없습니다.</p>
+      )}
+      {hasNegative && (
+        <p className="cms-daily-flow-note">
+          음수는 부호로 표시하며 막대는 절댓값을 비교합니다.
+        </p>
+      )}
     </div>
   );
 }
@@ -65,32 +67,43 @@ export function CmsShortageStatusChart({ items }: { items: CmsStatusItem[] }) {
     <div
       className="cms-shortage-status-chart"
       role="img"
-      aria-label={`초과 처방 처리 상태. ${items.map((item) => `${item.label} ${number(item.count)}건`).join(", ")}`}
+      aria-label={`초과 처방 총 ${number(total)}건. ${items.map((item) => `${item.label} ${number(item.count)}건`).join(", ")}`}
     >
-      {items.map((item) => (
-        <div
-          className="cms-status-chart-row"
-          key={item.label}
-          aria-hidden="true"
-        >
-          <span>
-            <i className={item.tone} />
-            {item.label}
-          </span>
-          <div className="cms-status-chart-track">
-            <i
-              className={item.tone}
-              style={{
-                width: `${total > 0 ? (item.count / total) * 100 : 0}%`,
-              }}
-            />
+      <strong
+        className="cms-status-total"
+        title={`${number(total)}건`}
+        aria-hidden="true"
+      >
+        {chartNumber(total)}
+        <em>건</em>
+      </strong>
+      <div className="cms-status-chart-track" aria-hidden="true">
+        {items.map(
+          (item) =>
+            item.count > 0 && (
+              <i
+                key={item.label}
+                className={item.tone}
+                style={{ flexGrow: item.count }}
+                title={`${item.label} ${number(item.count)}건`}
+              />
+            ),
+        )}
+      </div>
+      <div className="cms-status-key" aria-hidden="true">
+        {items.map((item) => (
+          <div className="cms-status-chart-row" key={item.label}>
+            <span>
+              <i className={item.tone} />
+              {item.label}
+            </span>
+            <strong title={`${number(item.count)}건`}>
+              {chartNumber(item.count)}
+              <em>건</em>
+            </strong>
           </div>
-          <strong title={`${number(item.count)}건`}>
-            {chartNumber(item.count)}
-            <em>건</em>
-          </strong>
-        </div>
-      ))}
+        ))}
+      </div>
       {total === 0 && (
         <p className="cms-daily-flow-note">집계된 초과 처방이 없습니다.</p>
       )}

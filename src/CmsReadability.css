@@ -113,20 +113,25 @@ body:has(.cms-shell) #root {
 }
 
 .cms-brand {
-  gap: 12px;
-  border-bottom: 1px solid var(--line);
-  padding: 0 0 20px;
+  gap: 8px;
+  padding: 0 4px 4px;
+  border-bottom: 0;
 }
 
 .cms-sidebar .cms-brand .brand-mark {
-  width: 36px;
-  height: 36px;
-  flex-basis: 36px;
-  border-radius: 8px;
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+  border-radius: 0;
   box-shadow: none;
 }
 
-.cms-sidebar .cms-brand strong,
+.cms-sidebar .cms-brand strong {
+  font-size: var(--font-lg);
+  font-weight: 750;
+  color: var(--cms-text);
+  letter-spacing: -0.045em;
+}
 .cms-sidebar .cms-account strong {
   color: var(--cms-text);
   font-weight: 650;
@@ -141,14 +146,15 @@ body:has(.cms-shell) #root {
 }
 
 .cms-nav {
-  gap: 2px;
+  gap: 4px;
+  padding-right: 0;
 }
 
 .cms-sidebar .cms-nav button {
   width: 100%;
   min-height: 44px;
   gap: 10px;
-  border-radius: 6px;
+  border-radius: 9px;
   color: var(--cms-nav-text);
   font-size: var(--font-sm);
   font-weight: 400;
@@ -174,7 +180,7 @@ body:has(.cms-shell) #root {
   width: 18px;
   height: 18px;
   flex: 0 0 18px;
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 .cms-sidebar .cms-account > span {
@@ -708,8 +714,9 @@ body:has(.cms-shell) #root {
     line-height: 1.3;
   }
 
-  .cms-nav-item:first-child .cms-nav-section-label {
-    margin-top: 0;
+  .cms-sidebar-toggle:not(:hover) {
+    border-color: transparent;
+    color: var(--cms-secondary);
   }
   .cms-shell.is-sidebar-collapsed .cms-nav-section-label {
     display: none;

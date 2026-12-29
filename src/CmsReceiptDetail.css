@@ -685,3 +685,49 @@
     min-height: 44px;
   }
 }
+.cms-pharmacy-work .cms-receipt-batch {
+  padding-block: 4px;
+}
+.cms-pharmacy-work .cms-receipt-batch:has(.cms-primary) {
+  background: var(--cms-selected);
+}
+.cms-pharmacy-work .cms-receipt-batch :is(label, button) {
+  min-height: 44px;
+}
+.cms-pharmacy-work .cms-receipt-record-quantities {
+  border: 0;
+  border-radius: 12px;
+  background: oklch(97.4% 0.008 248);
+}
+.cms-pharmacy-work .cms-receipt-wholesaler-impact {
+  border: 0;
+  border-radius: 12px;
+}
+.cms-pharmacy-work .cms-receipt-record-body .cms-work-disclosure {
+  border-top: 1px solid var(--cms-border);
+  padding-top: 8px;
+}
+@container workspace (max-width: 680px) {
+  .cms-shell .cms-pharmacy-work .cms-receipt-check {
+    width: 44px;
+    left: -12px;
+    min-height: 44px;
+  }
+  .cms-shell .cms-pharmacy-work .cms-receipt-batch {
+    gap: 4px 8px;
+  }
+  .cms-shell .cms-pharmacy-work .cms-receipt-batch .cms-batch-clear {
+    margin-left: auto;
+  }
+}
+.cms-pharmacy-work .cms-receipt-wholesaler-summary :is(span, strong) {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+@container workspace (max-width: 19rem) {
+  .cms-pharmacy-work .cms-receipt-wholesaler-summary > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

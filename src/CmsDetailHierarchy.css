@@ -600,3 +600,279 @@
     border-top: 1px solid var(--cms-border);
   }
 }
+
+/* User-facing sheets and nested confirmations inherit the list's text scale. */
+.cms-pharmacy-work :is(.cms-sheet, .cms-modal, .cms-shortage-detail-card) {
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.cms-pharmacy-work :is(.cms-sheet-header, .cms-modal-header),
+.cms-pharmacy-work .cms-modal.is-confirm .cms-modal-header {
+  align-items: center;
+  min-height: auto;
+  padding-block: 12px;
+}
+.cms-pharmacy-work :is(.cms-sheet-header, .cms-modal-header) > div {
+  gap: 4px;
+}
+.cms-pharmacy-work :is(.cms-sheet-header, .cms-modal-header) h2 {
+  font-weight: var(--cms-weight-section);
+}
+.cms-pharmacy-work
+  :is(.cms-modal-body, .cms-sheet-body, .cms-shortage-detail-card) {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.cms-pharmacy-work
+  :is(
+    .cms-record-section,
+    .cms-record-hero,
+    .cms-resolution-confirm,
+    .cms-sheet-body:has(> .cms-record-metrics)
+  ) {
+  container: measurements / inline-size;
+}
+.cms-pharmacy-work .cms-record-metrics {
+  border: 0;
+  background: oklch(97.4% 0.008 248);
+  border-radius: 12px;
+}
+.cms-pharmacy-work .cms-record-metrics > div {
+  padding: 16px 12px;
+}
+.cms-pharmacy-work .cms-record-metrics dd {
+  margin-top: 4px;
+}
+.cms-pharmacy-work .cms-record-metrics .is-blue dd {
+  color: var(--cms-text);
+}
+.cms-pharmacy-work .cms-record-metrics .is-red dd {
+  color: oklch(47% 0.17 28);
+}
+.cms-pharmacy-work .cms-record-section > header {
+  margin-bottom: 12px;
+}
+.cms-pharmacy-work .cms-shortage-detail-head {
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+}
+.cms-pharmacy-work .cms-shortage-detail-head > strong {
+  font-size: var(--font-lg);
+  line-height: 1.4;
+}
+.cms-pharmacy-work .cms-shortage-detail-head em {
+  font-size: var(--font-sm);
+}
+.cms-pharmacy-work .cms-shortage-detail-card .cms-record-request-note {
+  margin-bottom: 8px;
+}
+.cms-pharmacy-work .cms-shortage-detail-card .cms-return-action-panel {
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--cms-border);
+  border-radius: 0;
+}
+.cms-pharmacy-work .cms-return-action-buttons button {
+  min-height: 44px;
+}
+.cms-pharmacy-work .cms-work-disclosure {
+  display: block;
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.cms-pharmacy-work .cms-work-disclosure summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  gap: 8px;
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+  color: var(--cms-secondary);
+  list-style: none;
+  cursor: pointer;
+}
+.cms-work-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.cms-work-disclosure summary:focus-visible {
+  outline: 2px solid var(--cms-brand);
+  outline-offset: 2px;
+}
+.cms-work-disclosure[open] summary {
+  margin-bottom: 12px;
+  color: var(--cms-text);
+}
+.cms-work-disclosure[open] summary svg {
+  transform: rotate(180deg);
+}
+.cms-pharmacy-work .cms-stock-record-sheet .cms-stepper {
+  background: transparent;
+  padding: 4px 0;
+}
+.cms-pharmacy-work .cms-stock-record-sheet .cms-stepper button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+}
+.cms-pharmacy-work .cms-stock-record-sheet .cms-segment {
+  margin-bottom: 8px;
+}
+.cms-pharmacy-work .cms-stock-record-sheet .cms-after {
+  padding-block: 12px;
+}
+.cms-pharmacy-work .cms-stock-record-sheet .cms-record-identity {
+  gap: 4px 12px;
+}
+.cms-pharmacy-work
+  :is(.cms-sheet, .cms-modal, .cms-shortage-detail-card)
+  :is(input:not([type="checkbox"]), textarea) {
+  font-size: var(--font-md);
+}
+.cms-pharmacy-work .cms-arrival-reconcile-card {
+  padding: 16px;
+  border: 0;
+  border-radius: 12px;
+  background: oklch(97.8% 0.026 83);
+}
+.cms-pharmacy-work .cms-arrival-reconcile-card button {
+  background: var(--cms-brand);
+  color: var(--cms-surface);
+  box-shadow: none;
+  min-height: 44px;
+}
+.cms-pharmacy-work .cms-modal .cms-resolution-confirm-card.is-stock {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.cms-pharmacy-work .cms-resolution-confirm .cms-resolution-confirm-card strong {
+  color: var(--cms-text);
+  font-size: var(--font-md);
+}
+.cms-pharmacy-work .cms-resolution-confirm > p {
+  font-size: var(--font-sm);
+  line-height: 1.55;
+}
+.cms-pharmacy-work .cms-confirm-actions .cms-confirm-button {
+  min-height: 44px;
+}
+.cms-pharmacy-work .cms-return-stock-picker .cms-stock-candidate.is-selected {
+  border-color: var(--cms-brand);
+  background: var(--cms-selected);
+}
+.cms-pharmacy-work .cms-modal .cms-stock-candidate {
+  min-height: 56px;
+}
+.cms-pharmacy-work .cms-modal-footer :is(.cms-primary, .cms-modal-secondary) {
+  min-height: 44px;
+}
+@container measurements (max-width: 32rem) {
+  .cms-record-metrics[data-columns="4"] {
+    --metric-columns: 2;
+  }
+  .cms-record-metrics[data-columns="4"] > div:nth-child(odd) {
+    border-left: 0;
+  }
+  .cms-record-metrics[data-columns="4"] > div:nth-child(n + 3) {
+    border-top: 1px solid var(--cms-border);
+  }
+}
+@container measurements (max-width: 21rem) {
+  .cms-pharmacy-work .cms-record-metrics > div {
+    padding: 12px 8px;
+  }
+  .cms-pharmacy-work .cms-record-metrics dd {
+    font-size: var(--font-md);
+  }
+}
+@container measurements (max-width: 17rem) {
+  .cms-pharmacy-work .cms-record-metrics[data-columns] {
+    --metric-columns: 1;
+  }
+  .cms-pharmacy-work .cms-record-metrics[data-columns] > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    border-left: 0;
+    padding: 8px 12px;
+  }
+  .cms-pharmacy-work .cms-record-metrics[data-columns] > div + div {
+    border-top: 1px solid var(--cms-border);
+  }
+}
+
+.cms-pharmacy-work .cms-return-action-button.is-hold {
+  background: var(--cms-surface);
+  border-color: var(--cms-border);
+  color: var(--cms-text);
+}
+.cms-pharmacy-work .cms-return-status-note {
+  border: 0;
+  padding: 0;
+  align-items: baseline;
+}
+.cms-pharmacy-work .cms-return-status-note span {
+  flex: none;
+  font-weight: 400;
+}
+.cms-pharmacy-work .cms-return-status-note strong {
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+}
+.cms-pharmacy-work .cms-return-stock-picker .cms-stock-candidate.is-other {
+  grid-template-areas: "name qty" "code qty";
+  padding: 12px 16px;
+}
+.cms-pharmacy-work .cms-stock-candidate.is-other svg {
+  grid-area: qty;
+}
+@media (min-height: 640px) {
+  .cms-pharmacy-work
+    .cms-shortage-layout:not(.is-detail)
+    .cms-shortage-detail-card:has(.cms-return-action-panel) {
+    padding-bottom: 0;
+    scroll-padding-bottom: 9rem;
+  }
+  .cms-pharmacy-work
+    .cms-shortage-layout:not(.is-detail)
+    .cms-return-action-panel {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+    background: var(--cms-surface);
+  }
+}
+
+.cms-pharmacy-work .cms-record-metrics + .cms-field {
+  margin-top: 16px;
+}
+.cms-pharmacy-work .cms-return-action-panel .cms-field-error {
+  font-size: var(--font-sm);
+  font-weight: var(--cms-weight-emphasis);
+  color: oklch(47% 0.17 28);
+  overflow-wrap: anywhere;
+}
+.cms-pharmacy-work .cms-return-action-buttons button,
+.cms-pharmacy-work .cms-arrival-reconcile-card em,
+.cms-pharmacy-work .cms-arrival-reconcile-card button {
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+.cms-pharmacy-work .cms-arrival-reconcile-card span,
+.cms-pharmacy-work .cms-return-status-note span {
+  font-size: var(--font-xs);
+}
+@container workspace (max-width: 19rem) {
+  .cms-pharmacy-work .cms-return-action-buttons {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  }
+  .cms-pharmacy-work .cms-return-action-buttons button {
+    padding: 4px;
+  }
+}

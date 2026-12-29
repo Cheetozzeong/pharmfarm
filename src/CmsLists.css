@@ -1133,3 +1133,391 @@
     --record-inline: 12px 0;
   }
 }
+
+/* Pharmacy work pages keep the summary separate from actionable status filters. */
+.cms-pharmacy-work .cms-work-summary {
+  display: flex;
+  align-items: flex-start;
+  flex: none;
+  gap: 8px;
+  padding: 16px var(--cms-workspace-inset);
+  background: var(--cms-canvas);
+}
+.cms-work-summary dl {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+}
+.cms-work-summary dl > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cms-work-summary dt {
+  color: var(--cms-secondary);
+  font-size: var(--font-sm);
+  line-height: 1.4;
+  word-break: keep-all;
+}
+.cms-work-summary dd {
+  margin: 4px 0 0;
+  font-size: var(--font-lg);
+  font-weight: var(--cms-weight-number);
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+.cms-work-summary small {
+  margin-left: 4px;
+  color: var(--cms-secondary);
+  font-weight: 400;
+  font-size: var(--font-sm);
+}
+.cms-work-summary .needs-review dd {
+  color: oklch(47% 0.16 28);
+}
+.cms-work-summary button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  flex: none;
+  background: transparent;
+  color: var(--cms-secondary);
+  border-radius: 8px;
+}
+.cms-work-summary button:is(:hover, [aria-expanded="true"]) {
+  background: var(--cms-selected);
+  color: var(--cms-brand);
+}
+.cms-work-summary button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.cms-work-summary[data-expanded="false"] dl > div:nth-child(n + 3) {
+  display: none;
+}
+@container workspace (min-width: 43rem) {
+  .cms-pharmacy-work .cms-work-summary {
+    padding-block: 20px;
+  }
+  .cms-work-summary dl {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    align-items: center;
+  }
+  .cms-work-summary[data-expanded="false"] dl > div:nth-child(n + 3) {
+    display: block;
+  }
+  .cms-work-summary button {
+    display: none;
+  }
+  .cms-work-summary dl > div:first-child dd {
+    font-size: var(--font-xl);
+  }
+  .cms-inventory-page .cms-work-summary dl {
+    grid-template-columns: 1fr 1.2fr 1.6fr 1fr 1fr;
+  }
+}
+@container workspace (max-width: 19rem) {
+  .cms-work-summary dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cms-work-summary[data-expanded="false"] dl > div:nth-child(2) {
+    display: none;
+  }
+}
+.cms-shell .cms-pharmacy-work .cms-list-tabs button {
+  font-size: var(--font-sm);
+  font-weight: 500;
+}
+.cms-shell .cms-pharmacy-work .cms-list-tabs button.is-active {
+  font-weight: 700;
+}
+.cms-shell .cms-pharmacy-work .cms-list-tabs button b {
+  font-size: inherit;
+  font-weight: 600;
+}
+.cms-shell .cms-pharmacy-work .cms-inventory-create-button {
+  gap: 4px;
+}
+.cms-shell .cms-pharmacy-work .cms-search:focus-within {
+  border-color: var(--cms-brand);
+  box-shadow: 0 0 0 2px var(--cms-selected);
+}
+.cms-pharmacy-work .cms-work-feedback {
+  margin: 0;
+  padding: 12px var(--cms-workspace-inset);
+  background: oklch(98% 0.018 80);
+  color: oklch(42% 0.1 60);
+  font-size: var(--font-sm);
+}
+.cms-shell .cms-pharmacy-work .cms-shortage-open-detail,
+.cms-shell .cms-pharmacy-work .cms-receipt-detail-button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  color: var(--cms-secondary);
+  padding: 0;
+}
+.cms-shell .cms-pharmacy-work .cms-shortage-open-detail:hover {
+  color: var(--cms-brand);
+  background: var(--cms-selected);
+}
+.cms-shell .cms-pharmacy-work .cms-return-review-filterbar .cms-toolbar:empty {
+  display: none;
+}
+.cms-shell .cms-pharmacy-work .cms-return-review-filterbar .cms-toolbar {
+  justify-content: flex-start;
+}
+.cms-shell .cms-pharmacy-work .cms-return-hold-toggle {
+  background: transparent;
+  border: 0;
+}
+.cms-shell
+  .cms-pharmacy-work
+  .cms-table-scroll
+  :is(
+    .cms-tr,
+    .cms-shortage-row,
+    .cms-prescription-summary-row,
+    .cms-receipt-history-row
+  ):not(.cms-th):hover {
+  background: oklch(97% 0.013 249);
+}
+.cms-shell
+  .cms-pharmacy-work
+  .cms-table-scroll
+  :is(
+    .cms-tr,
+    .cms-shortage-row,
+    .cms-prescription-summary-row,
+    .cms-receipt-history-row
+  ):not(.cms-th).is-selected {
+  background: var(--cms-selected);
+}
+.cms-shell
+  .cms-pharmacy-work
+  .cms-table-scroll
+  :is(.cms-tr, .cms-shortage-row, .cms-prescription-summary-row):focus-visible {
+  outline-offset: -3px;
+}
+.cms-shell
+  .cms-pharmacy-work
+  .cms-table-scroll
+  :is(.cms-shortage-row, .cms-prescription-summary-row)
+  b {
+  font-variant-numeric: tabular-nums;
+}
+@container workspace (max-width: 680px) {
+  .cms-shell .cms-pharmacy-work .cms-list-tabs {
+    gap: 16px;
+  }
+  .cms-shell .cms-pharmacy-work .cms-list-tabs button {
+    gap: 4px;
+    padding-inline: 0;
+  }
+  .cms-shell .cms-pharmacy-work .cms-list-tabs button b {
+    min-width: 0;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    :is(.cms-shortage-row, .cms-prescription-summary-row):not(.cms-th) {
+    gap: 8px 12px;
+    padding: 16px;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    :is(.cms-shortage-row, .cms-prescription-summary-row):not(.cms-th)
+    > strong[data-label] {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: var(--font-md);
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    :is(.cms-shortage-row, .cms-prescription-summary-row)
+    > :is(strong, .cms-badge)[data-label]::before {
+    display: none;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    :is(.cms-shortage-row, .cms-prescription-summary-row):not(.cms-th)
+    > .cms-badge[data-label] {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    background: var(--cms-surface-muted);
+    color: var(--cms-secondary);
+    padding: 4px 8px;
+    border-radius: 6px;
+    line-height: 1.4;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    :is(.cms-shortage-row, .cms-prescription-summary-row):not(.cms-th)
+    > .cms-badge.missing {
+    color: oklch(45% 0.17 28);
+    background: oklch(97% 0.02 28);
+  }
+  .cms-shell .cms-pharmacy-work .cms-shortage-open-detail {
+    min-height: 44px;
+    justify-self: end;
+    grid-column: 2;
+  }
+  .cms-shell .cms-pharmacy-work .cms-shortage-row .cms-shortage-drug-name {
+    font-size: var(--font-md);
+  }
+  .cms-shell .cms-pharmacy-work .cms-th:has(.cms-sort-header) {
+    gap: 0 12px;
+    padding-block: 0;
+  }
+  .cms-shell .cms-pharmacy-work .cms-th .cms-sort-header {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .cms-shell .cms-pharmacy-work .cms-return-history-table {
+    min-width: 0;
+  }
+  .cms-shell .cms-pharmacy-work .cms-return-history-row:not(.cms-th) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    min-width: 0;
+    padding: 16px;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    .cms-return-history-row
+    :is(span, strong, b, em) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    .cms-return-history-row
+    .cms-return-cancel-button {
+    min-height: 44px;
+  }
+}
+
+.cms-pharmacy-work .cms-date-range-popover-head {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+}
+.cms-pharmacy-work .cms-calendar-nav {
+  width: 44px;
+  height: 44px;
+}
+.cms-pharmacy-work .cms-date-range-popover-foot {
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--font-sm);
+}
+.cms-pharmacy-work .cms-date-range-popover-foot button {
+  min-height: 44px;
+  flex: none;
+}
+.cms-pharmacy-work
+  .cms-date-range-popover
+  :is(
+    .cms-calendar-day,
+    .cms-calendar-month strong,
+    .cms-date-range-popover-head span,
+    .cms-date-range-popover-foot button,
+    .cms-date-range-preset,
+    .cms-calendar-weekdays span
+  ) {
+  font-weight: var(--cms-weight-emphasis);
+  font-size: clamp(14px, var(--font-sm), 18px);
+}
+@container workspace (max-width: 23rem) {
+  .cms-header:has(+ .cms-pharmacy-work) {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .cms-header:has(+ .cms-pharmacy-work) > .cms-header-copy {
+    flex: 1 0 auto;
+    white-space: nowrap;
+  }
+}
+@container workspace (max-width: 19rem) {
+  .cms-shell
+    .cms-pharmacy-work.cms-inventory-page
+    .cms-toolbar:not(:has(.cms-inventory-sync-button)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cms-shell .cms-pharmacy-work .cms-inventory-create-button {
+    width: 100%;
+  }
+  .cms-shell .cms-pharmacy-work .inventory .cms-tr.cms-th {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .cms-shell .cms-pharmacy-work .inventory .cms-tr.cms-th > span,
+  .cms-shell
+    .cms-pharmacy-work
+    .cms-receipt-history-table
+    .cms-receipt-history-row.cms-th {
+    display: none;
+  }
+  .cms-shell .cms-pharmacy-work .inventory .cms-tr:not(.cms-th),
+  .cms-shell
+    .cms-pharmacy-work
+    .cms-receipt-history-table
+    .cms-receipt-history-row:not(.cms-th) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 8px;
+    padding-block: 12px;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    .inventory
+    .cms-tr:not(.cms-th)
+    > .cms-stock-name-cell {
+    grid-column: 1/-1;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    .cms-receipt-history-table
+    .cms-receipt-history-row:not(.cms-th) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 44px;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    .cms-receipt-history-table
+    .cms-receipt-history-row
+    > strong[data-label] {
+    grid-column: 1/3;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    .cms-receipt-history-row
+    > .cms-receipt-detail-button {
+    grid-column: 3;
+    grid-row: 1/3;
+  }
+  .cms-shell
+    .cms-pharmacy-work
+    :is(.inventory .cms-tr, .cms-receipt-history-row)
+    > :is(
+      .cms-stock-count,
+      [data-label="예상 금액"],
+      .cms-receipt-quantity-cell,
+      .cms-returnable-count
+    )::before {
+    display: block;
+    content: attr(data-label);
+    font-size: var(--font-xs);
+    font-weight: 400;
+    color: var(--cms-secondary);
+    margin-bottom: 4px;
+  }
+}
+.cms-calendar-selection {
+  display: none;
+}
+.cms-pharmacy-work .cms-calendar-selection {
+  display: block;
+}
