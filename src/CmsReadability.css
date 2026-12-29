@@ -9,14 +9,14 @@ body:has(.cms-shell) #root {
 }
 
 :is(.cms-shell, .cms-login, .cms-sheet, .cms-modal) {
-  --cms-canvas: oklch(98.7% 0.003 245);
-  --cms-surface: oklch(99.8% 0.001 240);
-  --cms-surface-muted: oklch(98.2% 0.004 245);
-  --cms-text: oklch(25% 0.009 240);
-  --cms-secondary: oklch(46% 0.012 240);
-  --cms-border: oklch(90% 0.006 240);
-  --cms-brand: oklch(48% 0.2 258);
-  --cms-selected: oklch(95.5% 0.025 255);
+  --cms-canvas: oklch(98.7% 0.003 185);
+  --cms-surface: oklch(99.8% 0.001 185);
+  --cms-surface-muted: oklch(98.2% 0.004 185);
+  --cms-text: oklch(25% 0.009 185);
+  --cms-secondary: oklch(46% 0.012 185);
+  --cms-border: oklch(90% 0.006 185);
+  --cms-brand: var(--brand-action);
+  --cms-selected: var(--brand-soft);
   --cms-font-page-title: var(--font-lg);
   --cms-weight-heading: 700;
   --cms-weight-section: 650;
@@ -35,9 +35,6 @@ body:has(.cms-shell) #root {
   --muted: var(--cms-secondary);
   --muted-strong: var(--cms-secondary);
   --line: var(--cms-border);
-  --blue: var(--cms-brand);
-  --blue-soft: var(--cms-selected);
-  --blue-dark: var(--cms-brand);
   --panel: var(--cms-surface-muted);
   color: var(--cms-text);
   font-size: var(--font-sm);
@@ -102,9 +99,9 @@ body:has(.cms-shell) #root {
 }
 
 .cms-sidebar {
-  --cms-nav-background: oklch(98.3% 0.004 245);
-  --cms-nav-text: oklch(34% 0.018 245);
-  --cms-nav-muted: oklch(46% 0.012 240);
+  --cms-nav-background: oklch(98.3% 0.004 185);
+  --cms-nav-text: oklch(34% 0.018 185);
+  --cms-nav-muted: oklch(46% 0.012 185);
   --line: var(--cms-border);
   border-right-color: var(--line);
   background: var(--cms-nav-background);
@@ -126,12 +123,6 @@ body:has(.cms-shell) #root {
   box-shadow: none;
 }
 
-.cms-sidebar .cms-brand strong {
-  font-size: var(--font-lg);
-  font-weight: 750;
-  color: var(--cms-text);
-  letter-spacing: -0.045em;
-}
 .cms-sidebar .cms-account strong {
   color: var(--cms-text);
   font-weight: 650;
@@ -162,7 +153,7 @@ body:has(.cms-shell) #root {
 }
 
 .cms-sidebar .cms-nav button:hover {
-  background: oklch(96% 0.008 245);
+  background: oklch(96% 0.008 185);
   color: var(--cms-text);
 }
 

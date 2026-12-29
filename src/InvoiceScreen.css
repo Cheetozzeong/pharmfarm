@@ -68,7 +68,7 @@
   font-weight: 680;
   min-width: 44px;
   min-height: 44px;
-  color: #1352be;
+  color: var(--brand-action);
   font-size: var(--font-sm);
   cursor: pointer;
 }
@@ -84,13 +84,13 @@
 .invoice .iv-main,
 .invoice .iv-soft {
   border-radius: 12px;
-  background: var(--blue-soft);
+  background: var(--brand-soft);
   padding: 12px;
   flex: 1;
   min-width: 0;
 }
 .invoice .iv-main {
-  background: var(--blue);
+  background: var(--brand-action);
   color: white;
   font-size: var(--font-md);
   min-height: 50px;
@@ -204,8 +204,8 @@
   font-size: var(--font-sm);
 }
 .invoice button[aria-pressed="true"] {
-  color: #004cca;
-  background: var(--blue-soft);
+  color: var(--brand-strong);
+  background: var(--brand-soft);
 }
 .iv-dialog:not([open]) {
   display: none;
@@ -230,7 +230,7 @@
   font-size: var(--font-sm);
 }
 .iv-code-edit input:focus:not([aria-invalid="true"]) {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--brand-action);
 }
 @media (max-height: 740px) {
   .iv-dialog {
@@ -260,13 +260,13 @@
   border: 1px solid #83b8ff80;
   background: #172c47;
   border-radius: 999px;
-  color: #d8ebff;
+  color: var(--brand-line);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .iv-toggle.is-finding {
-  color: #0a4589;
-  background: #dbeaff;
+  color: var(--brand-strong);
+  background: var(--brand-line);
 }
 .iv-toggle:active {
   background: #294971;
@@ -298,8 +298,8 @@
   border-radius: 10px;
   padding: 12px;
   text-align: left;
-  color: #064fae;
-  background: var(--blue-soft);
+  color: var(--brand-strong);
+  background: var(--brand-soft);
   font-size: var(--font-sm);
   margin-bottom: 12px;
   min-height: 44px;
@@ -354,11 +354,11 @@
 }
 .iv-product-count {
   margin-inline-start: 0.2em;
-  color: #1352be;
+  color: var(--brand-action);
   font-size: 0.9em;
 }
 .iv-target .iv-product-count {
-  color: #a8d3ff;
+  color: var(--brand-focus);
 }
 .iv-actions.receipt-actions {
   grid-template-columns: 1fr 1.9fr;
@@ -388,13 +388,13 @@
   border-radius: 10px;
 }
 .iv-line-main .iv-edit-row:active {
-  background: var(--blue-soft);
+  background: var(--brand-soft);
 }
 .iv-inline .iv-pair {
   margin-top: 16px;
 }
 .iv-inline input:focus:not([aria-invalid="true"]) {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--brand-action);
 }
 .iv-inline input[readonly] {
   background: var(--panel);
@@ -421,22 +421,22 @@
 .invoice .iv-clear-all {
   padding: 8px 12px;
   border-radius: 10px;
-  background: var(--blue-soft);
-  border: 1px solid var(--blue-line);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-line);
 }
 .iv-reservation button {
   margin-left: auto;
 }
 .iv-reservation button:active,
 .iv-clear-all:active {
-  background: var(--blue-line);
+  background: var(--brand-line);
 }
 .iv-reservation button svg {
   flex: none;
 }
 .invoice .iv-item[aria-current="step"] small:last-child,
 .invoice button.iv-item:not(:disabled) small:last-child {
-  color: #1651a8;
+  color: var(--brand-action);
 }
 @media (max-height: 740px) {
   .scanner-zone:has(.iv-target) {
@@ -466,7 +466,7 @@
   outline: none;
 }
 .iv-manual .iv-amend {
-  background: var(--blue-soft);
+  background: var(--brand-soft);
   border-radius: 10px;
   padding: 8px 12px;
 }
@@ -491,7 +491,7 @@
 .iv-pack .iv-recent {
   display: inline-block;
   margin-left: 8px;
-  color: #1651a8;
+  color: var(--brand-action);
   font-size: var(--font-xs);
   white-space: nowrap;
 }
@@ -520,7 +520,7 @@
   margin-bottom: 8px;
 }
 .iv-item[aria-current="step"] strong {
-  color: #144db1;
+  color: var(--brand-strong);
 }
 .iv-original {
   overflow: auto;
@@ -558,11 +558,11 @@
   display: block;
   width: 100%;
   height: 8px;
-  accent-color: var(--blue);
+  accent-color: var(--brand-action);
 }
 .iv-loading svg {
   flex: none;
-  color: var(--blue);
+  color: var(--brand-action);
 }
 @media (prefers-reduced-motion: no-preference) {
   .iv-loading svg {
@@ -685,7 +685,7 @@
   min-height: 44px;
   padding-inline: 12px;
   font-weight: 700;
-  color: #a6d3ff;
+  color: var(--brand-focus);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -739,7 +739,7 @@
 .invoice .iv-product-open {
   flex: none;
   padding: 0 12px;
-  background: var(--blue-soft);
+  background: var(--brand-soft);
   border-radius: 9px;
 }
 .iv-product-dialog {

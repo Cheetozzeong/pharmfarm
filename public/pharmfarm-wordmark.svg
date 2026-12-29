@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 234 118" fill="#004846">
+  <g id="pam">
+    <rect x="1" y="3" width="70" height="18" rx="7"/>
+    <rect y="45" width="72" height="18" rx="7"/>
+    <path d="M9 18h22v30H9zm32 0h22v30H41z"/>
+    <rect x="77" width="24" height="64" rx="8"/>
+    <rect x="92" y="21" width="23" height="20" rx="7"/>
+    <path fill-rule="evenodd" d="M22 69h72q12 0 12 12v24q0 12-12 12H22q-12 0-12-12V81q0-12 12-12Zm17 18q-3 0-3 3v6q0 3 3 3h38q3 0 3-3v-6q0-3-3-3Z"/>
+  </g>
+  <use href="#pam" x="119"/>
+</svg>

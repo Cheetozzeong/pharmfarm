@@ -26,14 +26,16 @@ export function CmsWorkSummary({ items }: { items: Metric[] }) {
           </div>
         ))}
       </dl>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-label={expanded ? "추가 지표 접기" : "추가 지표 펼치기"}
-        onClick={() => setExpanded(!expanded)}
-      >
-        <ChevronDown size={18} aria-hidden="true" />
-      </button>
+      {items.length > 1 && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={expanded ? "추가 지표 접기" : "추가 지표 펼치기"}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ChevronDown size={18} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

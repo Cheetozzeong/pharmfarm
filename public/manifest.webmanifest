@@ -3,18 +3,18 @@
   "short_name": "팜팜",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#eef1ed",
-  "theme_color": "#0c7a65",
+  "background_color": "#f5faf9",
+  "theme_color": "#0c6a66",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/pharmfarm-sprout-192.png",
+      "src": "/pharmfarm-box-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pharmfarm-sprout.png",
+      "src": "/pharmfarm-box-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"

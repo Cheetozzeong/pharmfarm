@@ -47,11 +47,11 @@
 .receipt-pause:focus-visible,
 .receipt-drafts button:focus-visible,
 .scan-draft-button:focus-visible {
-  outline: 3px solid var(--blue);
+  outline: 3px solid var(--brand-action);
   outline-offset: 2px;
 }
 .scan-draft-button:focus-visible {
-  outline-color: oklch(96% 0.025 255);
+  outline-color: var(--brand-soft);
 }
 
 .receipt-drafts {
@@ -119,7 +119,7 @@
 }
 .draft-resume b {
   flex: none;
-  color: var(--logo-blue-deep);
+  color: var(--brand-strong);
   font-size: var(--font-sm);
   font-weight: 600;
 }

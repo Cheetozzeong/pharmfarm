@@ -9,10 +9,10 @@
   --dashboard-brand-strong: var(--cms-brand);
   --dashboard-danger: oklch(48% 0.17 28);
   --dashboard-warning: oklch(47% 0.12 58);
-  --dashboard-chart-blue: oklch(56% 0.17 255);
-  --dashboard-chart-ink: oklch(44% 0.065 249);
+  --dashboard-chart-brand: var(--brand-action);
+  --dashboard-chart-ink: oklch(40% 0.032 224);
   --dashboard-chart-amber: oklch(73% 0.14 67);
-  --dashboard-chart-teal: oklch(58% 0.105 176);
+  --dashboard-chart-teal: #50bb95;
   --dashboard-chart-muted: oklch(76% 0.025 245);
   --dashboard-inset: 16px;
   padding: 16px 16px 32px;
@@ -159,16 +159,12 @@
   width: 40px;
   height: 40px;
   place-items: center;
-  border-radius: 12px;
-  background: var(--cms-surface-muted);
   color: var(--cms-secondary);
 }
 .cms-work-icon.amber {
-  background: var(--dashboard-warning-soft);
   color: var(--dashboard-warning);
 }
 .cms-work-icon.red {
-  background: var(--dashboard-danger-soft);
   color: var(--dashboard-danger);
 }
 .cms-work-copy {
@@ -437,14 +433,14 @@
 .cms-flow-track,
 .cms-status-chart-track {
   height: 10px;
-  background: oklch(95.5% 0.008 245);
+  background: oklch(95.5% 0.008 185);
   border-radius: 4px;
   overflow: hidden;
 }
 .cms-flow-track > i {
   display: block;
   height: 100%;
-  background: var(--dashboard-chart-blue);
+  background: var(--dashboard-chart-brand);
   border-radius: 4px;
 }
 .cms-flow-row.ink i {
@@ -493,7 +489,7 @@
   background: var(--dashboard-chart-amber);
 }
 .cms-shortage-status-chart i.blue {
-  background: var(--dashboard-chart-blue);
+  background: var(--dashboard-chart-brand);
 }
 .cms-shortage-status-chart i.muted {
   background: var(--dashboard-chart-muted);

@@ -116,7 +116,7 @@
 }
 .receipt-statement footer strong {
   font-size: var(--font-md);
-  color: var(--logo-blue-deep);
+  color: var(--brand-strong);
 }
 .receipt-match-group summary {
   min-height: 56px;

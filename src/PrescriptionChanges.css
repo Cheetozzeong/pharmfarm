@@ -20,8 +20,8 @@
 }
 
 .cms-header .rx-notifications-trigger:is(:hover, [aria-expanded="true"]) {
-  background: var(--cms-selected, #eef5ff);
-  color: var(--cms-brand, #1662c4);
+  background: var(--cms-selected, var(--brand-soft));
+  color: var(--cms-brand, var(--brand-action));
 }
 
 .cms-header .rx-notifications-count {
@@ -174,8 +174,8 @@
   --rx-border: var(--cms-border, #e1e7ef);
   --rx-surface: var(--cms-surface, #fff);
   --rx-muted-surface: var(--cms-surface-muted, #f5f7fa);
-  --rx-brand: var(--cms-brand, #1662c4);
-  --rx-selected: var(--cms-selected, #eef5ff);
+  --rx-brand: var(--cms-brand, var(--brand-action));
+  --rx-selected: var(--cms-selected, var(--brand-soft));
   --rx-font: var(--font-sm, 14px);
   --rx-font-small: var(--font-xs, 12px);
   --rx-inset: 24px;
@@ -846,7 +846,7 @@
 
 .rx-change-page :is(button, summary, textarea, input, select):focus-visible,
 .rx-notifications :is(button, a):focus-visible {
-  outline: 2px solid var(--cms-brand, #1662c4);
+  outline: 2px solid var(--cms-brand, var(--brand-action));
   outline-offset: -2px;
 }
 

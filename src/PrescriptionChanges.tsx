@@ -1,3 +1,5 @@
+import { CmsPagination } from "./CmsPagination";
+import { CmsWorkSummary } from "./CmsWorkSummary";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -483,39 +485,89 @@ export function PrescriptionChangePage({
       });
     });
   }
+  const listView = !root && !selected && !detailLoading;
   return (
-    <section className="cms-content rx-change-page" aria-label="변동 처방 내역">
+    <section
+      className={`cms-content rx-change-page${listView ? " cms-list-page cms-pharmacy-work" : ""}`}
+      aria-label="변동 처방 내역"
+    >
+      {listView && (
+        <>
+          <CmsWorkSummary
+            items={[
+              {
+                label: labels[status] ?? "전체 내역",
+                value: total,
+                unit: "건",
+              },
+            ]}
+          />
+          <div
+            className="cms-list-tabs"
+            role="group"
+            aria-label="변동 처방 상태"
+          >
+            {[
+              "PENDING",
+              "ALL",
+              "AUTO_APPLIED",
+              "APPROVED",
+              "REJECTED",
+              "SUPERSEDED",
+            ].map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={status === key}
+                className={status === key ? "is-active" : ""}
+                disabled={saving}
+                onClick={() => {
+                  setPage(0);
+                  setStatus(key);
+                }}
+              >
+                {labels[key] ?? "전체 내역"}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <form
-        className="rx-change-filters"
+        className={
+          listView ? "cms-prescription-list-controls" : "rx-change-filters"
+        }
         onSubmit={(event) => {
           event.preventDefault();
           setPage(0);
           setFilter({ keyword: keyword.trim(), pharmacy: pharmacy.trim() });
         }}
       >
-        <label>
-          상태
-          <select
-            value={status}
-            disabled={saving}
-            onChange={(event) => {
-              setPage(0);
-              setStatus(event.target.value);
-            }}
-          >
-            <option value="PENDING">확인 필요</option>
-            <option value="ALL">전체 내역</option>
-            <option value="AUTO_APPLIED">자동 반영</option>
-            <option value="APPROVED">승인 반영</option>
-            <option value="REJECTED">기존 처방 유지</option>
-            <option value="SUPERSEDED">새 수정본 있음</option>
-          </select>
-        </label>
-        <label className="rx-change-search">
-          처방전 번호
+        {!listView && (
+          <label>
+            상태
+            <select
+              value={status}
+              disabled={saving}
+              onChange={(event) => {
+                setPage(0);
+                setStatus(event.target.value);
+              }}
+            >
+              <option value="PENDING">확인 필요</option>
+              <option value="ALL">전체 내역</option>
+              <option value="AUTO_APPLIED">자동 반영</option>
+              <option value="APPROVED">승인 반영</option>
+              <option value="REJECTED">기존 처방 유지</option>
+              <option value="SUPERSEDED">새 수정본 있음</option>
+            </select>
+          </label>
+        )}
+        <label className={listView ? "cms-search" : "rx-change-search"}>
+          {listView ? <span className="search-icon" /> : "처방전 번호"}
           <input
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
+            aria-label="처방전 번호 검색"
             placeholder="처방전 번호 검색"
           />
         </label>
@@ -531,7 +583,11 @@ export function PrescriptionChangePage({
             />
           </label>
         )}
-        <button type="submit" disabled={loading || saving}>
+        <button
+          type="submit"
+          className={listView ? "cms-primary cms-toolbar-action" : undefined}
+          disabled={loading || saving}
+        >
           조회
         </button>
       </form>
@@ -555,13 +611,15 @@ export function PrescriptionChangePage({
           aria-label="변동 처방 목록"
           aria-busy={loading}
         >
-          <header>
-            <strong>
-              {labels[status] ?? "전체 내역"}
-              <span className="rx-change-count">{total}건</span>
-            </strong>
-          </header>
-          {!loading && records.length > 0 && (
+          {!listView && (
+            <header>
+              <strong>
+                {labels[status] ?? "전체 내역"}
+                <span className="rx-change-count">{total}건</span>
+              </strong>
+            </header>
+          )}
+          {(listView || (!loading && records.length > 0)) && (
             <div className="rx-change-list-columns" aria-hidden="true">
               <span>변경 약품</span>
               <span>변경 내용</span>
@@ -630,26 +688,38 @@ export function PrescriptionChangePage({
               })
             )}
           </div>
-          {pageCount > 1 && (
-            <div className="rx-change-pagination">
-              <button
-                type="button"
-                disabled={page === 0 || loading || saving}
-                onClick={() => setPage((value) => value - 1)}
-              >
-                이전
-              </button>
-              <span>
-                {page + 1} / {pageCount}
-              </span>
-              <button
-                type="button"
-                disabled={page + 1 >= pageCount || loading || saving}
-                onClick={() => setPage((value) => value + 1)}
-              >
-                다음
-              </button>
-            </div>
+          {listView ? (
+            <CmsPagination
+              page={page + 1}
+              setPage={(next) => setPage(next - 1)}
+              disabled={loading || saving}
+              totalItems={total}
+              totalPages={pageCount}
+              startIndex={page * 10 + 1}
+              endIndex={Math.min(total, (page + 1) * 10)}
+            />
+          ) : (
+            pageCount > 1 && (
+              <div className="rx-change-pagination">
+                <button
+                  type="button"
+                  disabled={page === 0 || loading || saving}
+                  onClick={() => setPage((value) => value - 1)}
+                >
+                  이전
+                </button>
+                <span>
+                  {page + 1} / {pageCount}
+                </span>
+                <button
+                  type="button"
+                  disabled={page + 1 >= pageCount || loading || saving}
+                  onClick={() => setPage((value) => value + 1)}
+                >
+                  다음
+                </button>
+              </div>
+            )
           )}
         </section>
         <section

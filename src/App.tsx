@@ -1,3 +1,4 @@
+import { CmsPagination } from "./CmsPagination";
 import {
   useCallback,
   useEffect,
@@ -116,27 +117,20 @@ function BrandMark({
       className={`brand-mark${className ? ` ${className}` : ""}`}
       aria-hidden={decorative ? true : undefined}
     >
-      <img src="/pharmfarm-sprout.png" alt={decorative ? "" : label} />
+      <img src="/pharmfarm-box.svg" alt={decorative ? "" : label} />
     </span>
   );
 }
 
-function BrandLockup({
-  className = "",
-  primary = "팜팜",
-  secondary = "PharmFarm",
-}: {
-  className?: string;
-  primary?: string;
-  secondary?: string;
-}) {
+function BrandWordmark() {
+  return <img className="brand-wordmark" src="/pharmfarm-wordmark.svg" alt="팜팜" />;
+}
+
+function BrandLockup({ className = "" }: { className?: string }) {
   return (
     <span className={`brand-lockup${className ? ` ${className}` : ""}`}>
       <BrandMark className="brand-lockup-mark" />
-      <span className="brand-lockup-copy">
-        <strong>{primary}</strong>
-        {secondary && <em>{secondary}</em>}
-      </span>
+      <BrandWordmark />
     </span>
   );
 }
@@ -3742,6 +3736,55 @@ function StockSortIcon({
       size={14}
       strokeWidth={2.6}
     />
+  );
+}
+
+function CmsCompactSort({
+  sortKey,
+  sortDirection,
+  onSortKey,
+  onSortDirection,
+  includeQuantity = false,
+}: {
+  sortKey: CmsPrescriptionSortKey;
+  sortDirection: CmsStockSortDirection;
+  onSortKey: (key: CmsPrescriptionSortKey) => void;
+  onSortDirection: (direction: CmsStockSortDirection) => void;
+  includeQuantity?: boolean;
+}) {
+  const fields: Record<CmsPrescriptionSortKey, string> = {
+    createdAt: "처방일시",
+    drugName: "약품명",
+    quantity: "차감 수량",
+    shortage: "부족 수량",
+    status: "상태",
+  };
+  return (
+    <div className="cms-compact-sort">
+      약품명
+      <label>
+        <ArrowUpDown size={15} aria-hidden="true" />
+        정렬
+        <select
+          aria-label="목록 정렬"
+          value={sortKey + ":" + sortDirection}
+          onChange={(event) => {
+            const [key, direction] = event.target.value.split(":");
+            onSortKey(key as CmsPrescriptionSortKey);
+            onSortDirection(direction as CmsStockSortDirection);
+          }}
+        >
+          {Object.entries(fields).map(([key, name]) =>
+            key === "quantity" && !includeQuantity ? null : (
+              <optgroup key={key} label={name}>
+                <option value={key + ":desc"}>{name} 내림차순</option>
+                <option value={key + ":asc"}>{name} 오름차순</option>
+              </optgroup>
+            ),
+          )}
+        </select>
+      </label>
+    </div>
   );
 }
 
@@ -7735,7 +7778,7 @@ function ScanScreen({
   onWholesaler: () => void;
 }) {
   const isReceipt = mode === "receipt";
-  const accent = isReceipt ? "#4D9AFF" : "#FFB44D";
+  const accent = isReceipt ? "var(--scan-accent)" : "#FFB44D";
   const canUseCamera = !isReceipt || Boolean(selectedWholesaler);
   const scannerActive = cameraActive;
   const codeLabel = scanCodeModeLabel(scanCodeMode);
@@ -8660,7 +8703,7 @@ function ReceiptMatchScreen({
     title: string;
   }> = [
     {
-      color: "#0064FF",
+      color: "var(--brand-action)",
       description: "기준 데이터가 완전히 일치한 항목입니다.",
       items: normal,
       status: "NORMAL",
@@ -10767,7 +10810,7 @@ function ReturnSheet({
       >
         <div
           className="mini-scan"
-          style={{ "--accent": "#4D9AFF" } as CSSProperties}
+          style={{ "--accent": "var(--scan-accent)" } as CSSProperties}
         >
           <span className="corner tl" />
           <span className="corner tr" />
@@ -12088,7 +12131,7 @@ function IntroductionLanding({
           aria-label="팜팜 소개 페이지 맨 위로"
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
         >
-          <BrandLockup primary="팜팜" />
+          <BrandLockup />
         </button>
         <nav aria-label="소개 페이지 메뉴">
           <a href="#return-flow">반품 방법</a>
@@ -12444,7 +12487,7 @@ function IntroductionLanding({
       </section>
 
       <footer className="introduce-footer">
-        <BrandLockup primary="팜팜" />
+        <BrandLockup />
         <p>약국의 입고와 반품을 더 단순하게.</p>
         <button type="button" onClick={() => navigate("/")}>
           서비스 로그인
@@ -12474,8 +12517,7 @@ function AgentLanding({ navigate }: { navigate: (path: string) => void }) {
     <main className="agent-download-page">
       <header className="agent-page-header">
         <div className="agent-brand-row">
-          <BrandMark className="agent-brand-logo" />
-          <span>PharmFarm</span>
+          <BrandLockup />
         </div>
         <button type="button" className="agent-header-link" onClick={() => navigate("/cms")}>
           관리자 화면 <ArrowRight size={17} aria-hidden="true" />
@@ -18525,7 +18567,7 @@ function CmsSidebar({
       <div className="cms-brand">
         <BrandMark className="cms-brand-logo" />
         <div>
-          <strong>팜팜</strong>
+          <BrandWordmark />
           {canAccessMasterData && <em>관리자 페이지</em>}
         </div>
         <button
@@ -22604,6 +22646,12 @@ function CmsInventoryShortagePage({
                     onClick={() => sortByHeader("status")}
                   />
                   <span>상세</span>
+                  <CmsCompactSort
+                    sortKey={sortKey}
+                    sortDirection={sortDirection}
+                    onSortKey={onSortKey}
+                    onSortDirection={onSortDirection}
+                  />
                 </div>
                 {recordPagination.items.map((record) => (
                   <div
@@ -23383,6 +23431,7 @@ function CmsReturnReviewPage({
   const [confirmAction, setConfirmAction] = useState<"HOLD" | "RESOLVE" | "">(
     "",
   );
+  const [expandedHistory, setExpandedHistory] = useState("");
   const [cancelHistoryId, setCancelHistoryId] = useState("");
   const openRecords = records.filter((record) => record.status === "OPEN");
   const holdRecords = records.filter((record) => record.status === "HOLD");
@@ -23413,10 +23462,17 @@ function CmsReturnReviewPage({
     CMS_PAGE_SIZE,
     `${listFilter}-${includeHoldRecords}-${normalizedListQuery}-${visibleRecords.length}`,
   );
+  const matchingHistories = histories.filter((history) =>
+    normalizeSearchText(
+      [history.drugName, history.insuranceCode, history.wholesalerName].join(
+        " ",
+      ),
+    ).includes(normalizedListQuery),
+  );
   const historyPagination = usePagination(
-    histories,
+    matchingHistories,
     CMS_PAGE_SIZE,
-    `${histories.length}-${histories.map((history) => `${history.id}:${history.cancelled}`).join("|")}`,
+    `${normalizedListQuery}-${histories.length}-${histories.map((history) => `${history.id}:${history.cancelled}`).join("|")}`,
   );
   const cancelHistoryTarget = histories.find(
     (history) => history.id === cancelHistoryId,
@@ -23612,16 +23668,27 @@ function CmsReturnReviewPage({
               onChange={selectListFilter}
             />
             <div className="cms-toolbar">
-              {listFilter !== "HISTORY" && (
-                <label className="cms-search">
-                  <span className="search-icon" />
-                  <input
-                    aria-label="반품 확인 검색"
-                    placeholder="약품명 · 보험코드 · PC · SN 검색"
-                    value={listQuery}
-                    onChange={(event) => setListQuery(event.target.value)}
-                  />
-                </label>
+              <label className="cms-search">
+                <span className="search-icon" />
+                <input
+                  aria-label={
+                    listFilter === "HISTORY"
+                      ? "반품 처리 이력 검색"
+                      : "반품 확인 검색"
+                  }
+                  placeholder={
+                    listFilter === "HISTORY"
+                      ? "약품명 · 보험코드 · 도매처 검색"
+                      : "약품명 · 보험코드 · PC · SN 검색"
+                  }
+                  value={listQuery}
+                  onChange={(event) => setListQuery(event.target.value)}
+                />
+              </label>
+              {listFilter === "HISTORY" && (
+                <span className="cms-list-search-state">
+                  반품 취소 시 재고가 복원됩니다.
+                </span>
               )}
               {listFilter === "OPEN" && (
                 <label className="cms-check cms-return-hold-toggle">
@@ -24000,15 +24067,6 @@ function CmsReturnReviewPage({
 
       {!detailMode && listFilter === "HISTORY" && (
         <div className="cms-table-card cms-return-history-card">
-          <div className="cms-return-history-head">
-            <div>
-              <strong>반품 처리 이력</strong>
-              <span>
-                재고가 감소된 반품 이력 {histories.length}건 · 취소 시 재고가
-                원복됩니다.
-              </span>
-            </div>
-          </div>
           <div className="cms-table-scroll">
             <div className="cms-return-history-table">
               <div className="cms-return-history-row cms-th">
@@ -24019,9 +24077,14 @@ function CmsReturnReviewPage({
                 <span>처리 기준</span>
                 <span>상태</span>
                 <span>취소</span>
+                <span className="cms-history-more">상세</span>
               </div>
               {historyPagination.items.map((history) => (
-                <div className="cms-return-history-row" key={history.id}>
+                <div
+                  className="cms-return-history-row"
+                  key={history.id}
+                  data-expanded={expandedHistory === history.id}
+                >
                   <span data-label="처리일시">{history.createdAt}</span>
                   <strong data-label="약품">
                     {history.drugName}
@@ -24054,7 +24117,20 @@ function CmsReturnReviewPage({
                   >
                     {history.cancelled ? "취소됨" : "처리됨"}
                   </span>
-                  <span>
+                  <button
+                    className="cms-history-more"
+                    type="button"
+                    aria-expanded={expandedHistory === history.id}
+                    aria-label={history.drugName + " 반품 상세"}
+                    onClick={() =>
+                      setExpandedHistory(
+                        expandedHistory === history.id ? "" : history.id,
+                      )
+                    }
+                  >
+                    <ChevronDown size={18} aria-hidden="true" />
+                  </button>
+                  <span className="cms-history-actions">
                     <button
                       className="cms-return-cancel-button"
                       disabled={history.cancelled}
@@ -24069,9 +24145,11 @@ function CmsReturnReviewPage({
                   </span>
                 </div>
               ))}
-              {histories.length === 0 && (
+              {matchingHistories.length === 0 && (
                 <p className="cms-empty table-empty">
-                  재고가 감소된 반품 이력이 없습니다.
+                  {normalizedListQuery
+                    ? "검색 조건에 맞는 반품 이력이 없습니다."
+                    : "재고가 감소된 반품 이력이 없습니다."}
                 </p>
               )}
             </div>
@@ -24704,6 +24782,13 @@ function CmsPrescriptionSummaryPage({
                 )}
                 onClick={() => sortByHeader("status")}
               />
+              <CmsCompactSort
+                sortKey={sortKey}
+                sortDirection={sortDirection}
+                onSortKey={onSortKey}
+                onSortDirection={onSortDirection}
+                includeQuantity
+              />
             </div>
             {pagination.items.map((record) => (
               <button
@@ -24821,7 +24906,11 @@ function CmsPrescriptionSummaryPage({
             <div className="cms-prescription-full-paper">
               <div className="cms-prescription-summary">
                 <strong>처방 품목</strong>
-                <span>{activePrescription.drugCount}개 품목</span>
+                <span>
+                  {activePrescription.source &&
+                    activePrescription.source + " · "}
+                  {activePrescription.drugCount}개 품목
+                </span>
               </div>
               <div className="cms-prescription-line-list">
                 {activePrescription.drugs.map((drug, index) => {
@@ -26837,10 +26926,13 @@ function CmsReceiptHistoryPage({
   const dialogOpen = editingRows.length > 0;
   const bulk = editingRows.length > 1;
   const [completed, setCompleted] = useState(0);
-  const [changeNotice, setChangeNotice] = useState("");
+  const toast = useToast();
+  const [batchMode, setBatchMode] = useState(false);
+  const selecting =
+    canChangeWholesaler && receiptKind !== "MANUAL" && batchMode;
   useEffect(() => {
     setSelectedIds(new Set());
-    setChangeNotice("");
+    setBatchMode(false);
   }, [appliedFilters, receiptKind, canChangeWholesaler]);
   const [receiptWholesalers, setReceiptWholesalers] = useState<Wholesaler[]>(
     [],
@@ -26944,7 +27036,6 @@ function CmsReceiptHistoryPage({
     )
       return;
     setEditingRows(rows);
-    setChangeNotice("");
     setCompleted(0);
     setReceiptWholesalers([]);
     setReceiptWholesalerQuery("");
@@ -27001,9 +27092,10 @@ function CmsReceiptHistoryPage({
             : error,
         );
       } else {
-        setChangeNotice(
-          `${changed}건 변경 완료 · ${selectedReceiptWholesaler.name}`,
-        );
+        setBatchMode(false);
+        toast(`${changed}건 변경 완료 · ${selectedReceiptWholesaler.name}`, {
+          tone: "success",
+        });
       }
     } finally {
       setReceiptWholesalerSaving(false);
@@ -27039,7 +27131,6 @@ function CmsReceiptHistoryPage({
   );
   const pageSelected = pageRows.filter((row) => selectedIds.has(row.id)).length;
   function toggleRows(rows: CmsReceiptHistory[], checked: boolean) {
-    setChangeNotice("");
     setSelectedIds((previous) => {
       const next = new Set(previous);
       for (const row of rows) {
@@ -27072,28 +27163,54 @@ function CmsReceiptHistoryPage({
         ]}
       />
       <div className="cms-table-card cms-receipt-history-card">
-        <CmsSegmentFilter
-          label="입고 방식"
-          items={[
-            { value: "ALL", label: "전체 입고", count: scopedHistories.length },
-            {
-              value: "QR",
-              label: "QR 입고",
-              count: scopedHistories.filter(
-                (history) => history.receiptType !== "MANUAL",
-              ).length,
-            },
-            {
-              value: "MANUAL",
-              label: "간편 입고",
-              count: scopedHistories.filter(
-                (history) => history.receiptType === "MANUAL",
-              ).length,
-            },
-          ]}
-          value={receiptKind}
-          onChange={setReceiptKind}
-        />
+        <div className="cms-receipt-views">
+          <CmsSegmentFilter
+            label="입고 방식"
+            items={[
+              {
+                value: "ALL",
+                label: "전체 입고",
+                count: scopedHistories.length,
+              },
+              {
+                value: "QR",
+                label: "QR 입고",
+                count: scopedHistories.filter(
+                  (history) => history.receiptType !== "MANUAL",
+                ).length,
+              },
+              {
+                value: "MANUAL",
+                label: "간편 입고",
+                count: scopedHistories.filter(
+                  (history) => history.receiptType === "MANUAL",
+                ).length,
+              },
+            ]}
+            value={receiptKind}
+            onChange={setReceiptKind}
+          />
+          {canChangeWholesaler && receiptKind !== "MANUAL" && (
+            <button
+              type="button"
+              className="cms-batch-toggle"
+              aria-pressed={selecting}
+              aria-label={selecting ? "일괄 선택 종료" : "도매처 일괄 변경"}
+              onClick={() => {
+                setSelectedIds(new Set());
+                setBatchMode(!selecting);
+              }}
+            >
+              {selecting ? (
+                "선택 종료"
+              ) : (
+                <>
+                  <span>도매처 </span>일괄 변경
+                </>
+              )}
+            </button>
+          )}
+        </div>
         {canLookupByPharmacyId && (
           <div className="cms-receipt-pharmacy-lookup">
             <div>
@@ -27117,6 +27234,7 @@ function CmsReceiptHistoryPage({
           </div>
         )}
         <form
+          hidden={selecting}
           className="cms-prescription-list-controls cms-receipt-history-controls"
           onSubmit={(event) => {
             event.preventDefault();
@@ -27168,11 +27286,16 @@ function CmsReceiptHistoryPage({
             입고 이력을 불러오지 못했습니다. 잠시 후 다시 조회해 주세요.
           </div>
         )}
-        {canChangeWholesaler && receiptKind !== "MANUAL" && (
-          <div className="cms-receipt-batch">
+        {selecting && (
+          <div
+            className="cms-receipt-batch"
+            role="group"
+            aria-label="QR 입고 도매처 일괄 변경"
+          >
             <label>
               <input
                 type="checkbox"
+                aria-label="이 페이지 QR 입고 전체 선택"
                 disabled={!pageRows.length}
                 ref={(node) => {
                   if (node)
@@ -27184,13 +27307,12 @@ function CmsReceiptHistoryPage({
                 }
                 onChange={(event) => toggleRows(pageRows, event.target.checked)}
               />
-              이 페이지 QR 입고 전체 선택
+              페이지 전체
             </label>
             <span role="status">
-              {changeNotice ||
-                (!selectedRows.length
-                  ? "선택한 입고의 도매처를 한 번에 변경할 수 있습니다."
-                  : "")}
+              {selectedRows.length
+                ? `${selectedRows.length}건 선택`
+                : "도매처를 변경할 QR 입고를 선택하세요."}
             </span>
             {selectedRows.length > 0 && (
               <button
@@ -27236,7 +27358,7 @@ function CmsReceiptHistoryPage({
             {pagination.items.map((history) => (
               <div className="cms-receipt-history-row" key={history.id}>
                 <strong data-label="약품">
-                  {canChangeWholesaler && history.receiptType !== "MANUAL" && (
+                  {selecting && history.receiptType !== "MANUAL" && (
                     <label className="cms-receipt-check">
                       <input
                         type="checkbox"
@@ -27283,15 +27405,17 @@ function CmsReceiptHistoryPage({
                   <span title={history.wholesalerName}>
                     {history.wholesalerName}
                   </span>
-                  {canChangeWholesaler && history.receiptType !== "MANUAL" && (
-                    <button
-                      aria-label={`${history.drugName} 입고 도매처 변경`}
-                      type="button"
-                      onClick={() => openWholesalerChange(history)}
-                    >
-                      변경
-                    </button>
-                  )}
+                  {!selecting &&
+                    canChangeWholesaler &&
+                    history.receiptType !== "MANUAL" && (
+                      <button
+                        aria-label={`${history.drugName} 입고 도매처 변경`}
+                        type="button"
+                        onClick={() => openWholesalerChange(history)}
+                      >
+                        변경
+                      </button>
+                    )}
                 </div>
                 <span
                   data-label="재고 반영 수량"
@@ -28517,97 +28641,6 @@ function CmsModal({
       </aside>
     </div>
   );
-}
-
-function CmsPagination({
-  endIndex,
-  page,
-  setPage,
-  startIndex,
-  totalItems,
-  totalPages,
-}: {
-  endIndex: number;
-  page: number;
-  setPage: (page: number) => void;
-  startIndex: number;
-  totalItems: number;
-  totalPages: number;
-}) {
-  return (
-    <div className="cms-pagination">
-      <span className="cms-pagination-info">
-        {totalItems === 0
-          ? "조회 결과 0건"
-          : `${currency(totalItems)}건 중 ${startIndex}–${endIndex}건`}
-      </span>
-      <div
-        className="cms-pagination-controls"
-        role="group"
-        aria-label="목록 페이지"
-      >
-        <button
-          className="is-ghost"
-          type="button"
-          disabled={page <= 1}
-          onClick={() => setPage(page - 1)}
-        >
-          이전
-        </button>
-        {paginationWindow(page, totalPages).map((item, index) =>
-          item === "ellipsis" ? (
-            <span className="cms-pagination-ellipsis" key={`${item}-${index}`}>
-              ...
-            </span>
-          ) : (
-            <button
-              className={page === item ? "is-active" : ""}
-              aria-current={page === item ? "page" : undefined}
-              aria-label={`${item}페이지`}
-              key={item}
-              type="button"
-              onClick={() => setPage(item)}
-            >
-              {item}
-            </button>
-          ),
-        )}
-        <button
-          className="is-ghost"
-          type="button"
-          disabled={page >= totalPages}
-          onClick={() => setPage(page + 1)}
-        >
-          다음
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function paginationWindow(page: number, totalPages: number) {
-  if (totalPages <= 7) {
-    return Array.from({ length: totalPages }, (_, index) => index + 1);
-  }
-
-  const windowStart = Math.max(2, page - 1);
-  const windowEnd = Math.min(totalPages - 1, page + 1);
-  const items: Array<number | "ellipsis"> = [1];
-
-  if (windowStart > 2) {
-    items.push("ellipsis");
-  }
-
-  for (let value = windowStart; value <= windowEnd; value += 1) {
-    items.push(value);
-  }
-
-  if (windowEnd < totalPages - 1) {
-    items.push("ellipsis");
-  }
-
-  items.push(totalPages);
-  return items;
 }
 
 function CmsJobRow({ job }: { job: CmsImportJob }) {

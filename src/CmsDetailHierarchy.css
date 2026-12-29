@@ -635,7 +635,7 @@
 }
 .cms-pharmacy-work .cms-record-metrics {
   border: 0;
-  background: oklch(97.4% 0.008 248);
+  background: var(--cms-surface-muted);
   border-radius: 12px;
 }
 .cms-pharmacy-work .cms-record-metrics > div {
